@@ -1,0 +1,27 @@
+{
+  "_what": "Kyle's U from the KE 50 kit, composed by cad/ke50/u_desk.py: idler, straight, 90 deg bend KE-0012, straight, a second KE-0012 turning the same way, straight KE-0009 (plus any drive_beams), drive. Every joint transform comes from a kit STEP model where that joint is assembled; nothing here places a module.",
+  "reference": "KE-0063",
+  "straights": {
+    "_note": "KE-0008 beams per straight. The drive straight is KE-0009, which only the drive can precede, plus drive_beams. The middle straight needs at least one beam, and the idler straight is beams or one KE-0009 (idler_insertions): no assembled joint puts a bend or the idler onto a bend.",
+    "drive_beams": 0,
+    "middle_beams": 1,
+    "idler_beams": 0,
+    "idler_insertions": 1,
+    "symmetry_note": "Kyle asked for a symmetric U (2026-12-06), so a second KE-0009 replaces the idler leg's beam and both legs match. The designer allows chain installation pieces anywhere between idler and drive, with at least 100 mm of straight between a bend and anything else (base-kit page). KE-0001 joins the idler to KE-0009. No model joins a KE-0009 to a bend's entry, so that joint is KE-0063's beam-to-bend one: KE-0008 and KE-0009 are each the same from either end, and both take the idler at the same place."
+  },
+  "chain": {
+    "pitch_mm": 20.0,
+    "pick_before_drive_mm": 20.0
+  },
+  "desk_pose": {
+    "_what": "Arm m1 sits on the U's centre line, midway between the legs, m1_along_mm out from the drive axle toward the U's mouth. yaw_deg is the bench heading of the top run as it reaches the drive, so 0 puts the base square to the back wall.",
+    "_why": "Along the arm's own heading (170.1159 deg, so -9.88 here) the U fits the desk but comes 58.6 mm from the low camera, inside its 60 mm keep-out. -9.6 deg is the nearest heading that clears it, and only with m1 about 60.5 mm out from the drive axle.",
+    "yaw_deg": -9.6,
+    "m1_along_mm": 60.5
+  },
+  "clearance": {
+    "_note": "The arm clamp is not modelled anywhere, so it is covered by a keep-out around the m1 axis: the base footprint (74 mm) plus room for a clamp.",
+    "arm_keepout_mm": 150.0,
+    "camera_keepout_mm": 60.0
+  }
+}
