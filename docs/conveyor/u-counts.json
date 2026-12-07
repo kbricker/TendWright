@@ -1,0 +1,462 @@
+{
+ "u": "Kyle's U from the KE 50 kit (cad/ke50/u_desk.py)",
+ "layout": [
+  "drive: KE-0002",
+  "stand: KE-005",
+  "insertion: KE-0009",
+  "bend 1: KE-0012",
+  "middle beam 1: KE-0008",
+  "bend 2: KE-0012",
+  "idler insertion: KE-0009",
+  "idler: KE-0004"
+ ],
+ "chain": {
+  "pitch_mm": 20.0,
+  "path_length_mm": 3091.65,
+  "links": 155,
+  "link": "1 KE-0057 + 1 KE-0058 + 1 DA022 pin"
+ },
+ "statuses": {
+  "in U": "built into the U",
+  "omitted": "the battery and switch from KE-005, omitted: the bench supply replaces them",
+  "added": "runs the kit's motor in place of the battery and switch; not modelled"
+ },
+ "items": [
+  {
+   "item": "6004ZZ",
+   "kind": "bearing",
+   "kit_code": "EA041",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "6804-2RS",
+   "kind": "bearing",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "DC-MOTOR 12V",
+   "kind": "bought",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "Flange clutch connector",
+   "kind": "bought",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "M3x5x4 insert",
+   "kind": "insert",
+   "size": "M3x5x4",
+   "kit_code": "AB012",
+   "count": 16,
+   "status": "in U"
+  },
+  {
+   "item": "M4x6x6 insert",
+   "kind": "insert",
+   "size": "M4x6x6",
+   "kit_code": "AB016",
+   "count": 131,
+   "status": "in U"
+  },
+  {
+   "item": "DA022 pin",
+   "kind": "pin",
+   "kit_code": "DA022",
+   "count": 155,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0008",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0015",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0016",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0017",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0018",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0019",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0020",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0021",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0024",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0025",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0026",
+   "kind": "printed",
+   "count": 13,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0027",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0028",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0029",
+   "kind": "printed",
+   "count": 3,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0030",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0031",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0032",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0033",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0034",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0035",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0036",
+   "kind": "printed",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0037",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0038",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0039",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0045",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0046",
+   "kind": "printed",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0047",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0049",
+   "kind": "printed",
+   "count": 3,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0051",
+   "kind": "printed",
+   "count": 6,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0053",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0054",
+   "kind": "printed",
+   "count": 15,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0055",
+   "kind": "printed",
+   "count": 15,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0056",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0057",
+   "kind": "printed",
+   "count": 155,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0058",
+   "kind": "printed",
+   "count": 155,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0059",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0064",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0065",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0066",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0067",
+   "kind": "printed",
+   "count": 3,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0068",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "KE-0069",
+   "kind": "printed",
+   "count": 1,
+   "status": "in U"
+  },
+  {
+   "item": "DIN 7991 M4x10",
+   "kind": "screw",
+   "standard": "DIN 7991",
+   "size": "M4x10",
+   "count": 12,
+   "status": "in U"
+  },
+  {
+   "item": "DIN 7991 M4x12",
+   "kind": "screw",
+   "standard": "DIN 7991",
+   "size": "M4x12",
+   "count": 11,
+   "status": "in U"
+  },
+  {
+   "item": "DIN 7991 M4x8",
+   "kind": "screw",
+   "standard": "DIN 7991",
+   "size": "M4x8",
+   "count": 8,
+   "status": "in U"
+  },
+  {
+   "item": "DIN 916 M3x10",
+   "kind": "screw",
+   "standard": "DIN 916",
+   "size": "M3x10",
+   "count": 6,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 4762 M3x10",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M3x10",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 4762 M3x25",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M3x25",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 4762 M4x10",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M4x10",
+   "count": 23,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 4762 M4x12",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M4x12",
+   "count": 48,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 4762 M4x16",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M4x16",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 4762 M4x25",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M4x25",
+   "count": 2,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 4762 M4x30",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M4x30",
+   "count": 4,
+   "status": "in U"
+  },
+  {
+   "item": "DIN 125-1 4.3 washer",
+   "kind": "washer",
+   "standard": "DIN 125-1",
+   "size": "4.3",
+   "count": 15,
+   "status": "in U"
+  },
+  {
+   "item": "ISO 10673 N 4 washer",
+   "kind": "washer",
+   "standard": "ISO 10673",
+   "size": "N 4",
+   "count": 19,
+   "status": "in U"
+  },
+  {
+   "item": "12V switch",
+   "kind": "bought",
+   "count": 1,
+   "status": "omitted",
+   "note": "the battery and switch from KE-005, omitted: the bench supply replaces them"
+  },
+  {
+   "item": "Gel-batteri 12 V 5 Ah GTX4L-BS",
+   "kind": "bought",
+   "count": 1,
+   "status": "omitted",
+   "note": "the battery and switch from KE-005, omitted: the bench supply replaces them"
+  },
+  {
+   "item": "Raspberry Pi Pico 2 W",
+   "kind": "electronics",
+   "count": 1,
+   "status": "added"
+  },
+  {
+   "item": "TB6612FNG motor driver (Adafruit 2448)",
+   "kind": "electronics",
+   "count": 1,
+   "status": "added"
+  },
+  {
+   "item": "bench supply set to 12 V (WANPTEK TPS-C3010)",
+   "kind": "electronics",
+   "count": 1,
+   "status": "added"
+  }
+ ]
+}
