@@ -762,6 +762,9 @@ def main() -> int:
                     "lift_site_mm": round(z_lift, 2), "grasp_j6_tick": tick6, "grasp_gap_mm": round(gap6, 2)},
         "mount": {"m1_above_desk_mm": round(h, 1), "base_above_desk_mm": round(h - m1_plane, 1),
                   "m1_above_base_mm": round(m1_plane, 1), "worst_margin_mm": round(final["worst"], 1),
+                  "base_heading_deg": round(wrap(-geo["phi"] - heading(u["travel"])), 4),
+                  "_base_heading": "Which way the arm base's +x axis points in plan: degrees counter-clockwise "
+                                   "from the top run's travel direction. The mount builds its foot to it.",
                   "scan": [[round(a, 1), round(w, 1)] for a, w in scan]},
         "margins": rows,
         "jaws": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in jaws.items()},

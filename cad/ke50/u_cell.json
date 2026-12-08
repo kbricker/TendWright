@@ -111,6 +111,8 @@
   "base_above_desk_mm": 283.8,
   "m1_above_base_mm": 62.4,
   "worst_margin_mm": 49.5,
+  "base_heading_deg": -170.072,
+  "_base_heading": "Which way the arm base's +x axis points in plan: degrees counter-clockwise from the top run's travel direction. The mount builds its foot to it.",
   "scan": [
    [
     268.5,

@@ -1,0 +1,240 @@
+{
+ "_what": "Where each printed piece of the arm mount sits, written by cad/ke50/build_mount.py. Regenerated on every run; never edit it by hand.",
+ "frame": "KE-0063's kit frame in mm: the one cad/ke50/u_desk.py's compose() places the U in and u_cell.py measures m1, the pick and the place in. Each matrix takes a piece's STL (mm, print pose) into it. The sim places a piece with desk_transform(layout, cell, u) @ matrix, position / 1000 and mesh scale 0.001, as u_desk.bench_scene places the kit's own parts.",
+ "desk_z": -178.0664,
+ "arm_base": [
+  [
+   0.17241,
+   0.985025,
+   0.0,
+   237.430362
+  ],
+  [
+   -0.985025,
+   0.17241,
+   0.0,
+   -8.79175
+  ],
+  [
+   0.0,
+   0.0,
+   1.0,
+   105.733551
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "_arm_base": "The SO-101 base body's pose on the top block, base frame to kit frame, mm.",
+ "pieces": {
+  "tower": {
+   "files": [
+    "tower.stl",
+    "tower.step",
+    "tower.FCStd"
+   ],
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      350.425062
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -142.152122
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      -178.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "top_block": {
+   "files": [
+    "top_block.stl",
+    "top_block.step",
+    "top_block.FCStd"
+   ],
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      298.104836
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -79.716834
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      71.933551
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "long_bar": {
+   "files": [
+    "long_bar.stl",
+    "long_bar.step",
+    "long_bar.FCStd"
+   ],
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      0.0,
+      -1.0,
+      0.0,
+      568.228407
+     ],
+     [
+      -1.0,
+      -0.0,
+      0.0,
+      -37.499934
+     ],
+     [
+      0.0,
+      0.0,
+      -1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "short_bar": {
+   "files": [
+    "short_bar.stl",
+    "short_bar.step",
+    "short_bar.FCStd"
+   ],
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      0.0,
+      -1.0,
+      0.0,
+      119.58819
+     ],
+     [
+      -1.0,
+      -0.0,
+      0.0,
+      -37.499934
+     ],
+     [
+      0.0,
+      0.0,
+      -1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "joining_plate": {
+   "files": [
+    "joining_plate.stl",
+    "joining_plate.step",
+    "joining_plate.FCStd"
+   ],
+   "count": 2,
+   "kit_from_stl": [
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      370.425062
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -75.192388
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      139.58819
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -75.192388
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  }
+ }
+}
