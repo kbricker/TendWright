@@ -1,5 +1,6 @@
 {
  "_why": "Tags, records and plain names for the BOM that `u_desk.py bom` writes to docs/conveyor/ke50-bom-2026-12-06.md. Counts come from the U itself, which the same command counts from u_layout.json and the kit's models and writes beside the doc as u-counts.json, never from here; a note's {count} is filled from them. Every counted item needs an entry, and every entry an item, or the command stops.",
+ "changes": ["2026-12-08, plan 1480: a third KE-0009 insertion section replaces the KE-0008 beam in the U's middle straight, so the legs sit closer together and the arm, standing between them, can reach both chain tops with the gripper plumb. The beam's own parts (KE-0008, KE-0053, KE-0064 and KE-0066) leave the list, the chain is shorter, and every count here follows the new layout."],
  "print": {"wall_mm": 1.6, "infill": 0.15, "_why": "4 walls of 0.4 mm and 15% infill, the common PETG setting; the filament figures are estimates"},
  "materials": {
   "PETG": {"density_g_cm3": 1.27, "tag": "check", "record": ["docs/conveyor/conveyor-order-2026-09-25.md:10", "docs/hardware-shopping-list.md:37"], "note": "On hand, but how much is left isn't recorded."},
@@ -7,7 +8,6 @@
   "TPU 95A": {"density_g_cm3": 1.21, "tag": "have", "record": ["docs/conveyor/conveyor-order-2026-09-25.md:25", "docs/conveyor/conveyor-order-2026-09-25.md:55"], "note": "YOUSU 95A, 1 kg, the same hardness as the guide's TPU 95A HF."}
  },
  "printed": {
-  "KE-0008": ["250 mm straight beam", "PETG"],
   "KE-0015": ["toothed drive sprocket", "PETG"],
   "KE-0016": ["230 mm side plate", "PETG"],
   "KE-0017": ["230 mm side plate, pairs with KE-0016", "PETG"],
@@ -36,16 +36,13 @@
   "KE-0047": ["219 mm curved rail", "PETG"],
   "KE-0049": ["small rounded block", "PETG"],
   "KE-0051": ["50 mm short flat bar", "PETG"],
-  "KE-0053": ["small cube with a hole", "PETG"],
   "KE-0054": ["small slotted block", "PETG"],
   "KE-0055": ["tiny block", "PETG"],
   "KE-0056": ["285 mm long flat rail", "PETG"],
   "KE-0057": ["chain link body", "PETG HF"],
   "KE-0058": ["tiny chain clip", "PETG HF"],
   "KE-0059": ["130 mm round cover", "PETG"],
-  "KE-0064": ["108 mm angled guide holder", "PETG"],
-  "KE-0065": ["108 mm angled guide holder, pairs with KE-0064", "PETG"],
-  "KE-0066": ["200 mm flat guide rail", "PETG"],
+  "KE-0065": ["108 mm angled guide holder", "PETG"],
   "KE-0067": ["168 mm flat guide rail", "PETG"],
   "KE-0068": ["165 mm flat guide rail", "PETG"],
   "KE-0069": ["115 mm flat guide rail", "PETG"]

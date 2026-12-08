@@ -2,12 +2,14 @@
   "_what": "Kyle's U from the KE 50 kit, composed by cad/ke50/u_desk.py: idler, straight, 90 deg bend KE-0012, straight, a second KE-0012 turning the same way, straight KE-0009 (plus any drive_beams), drive. Every joint transform comes from a kit STEP model where that joint is assembled; nothing here places a module.",
   "reference": "KE-0063",
   "straights": {
-    "_note": "KE-0008 beams per straight. The drive straight is KE-0009, which only the drive can precede, plus drive_beams. The middle straight needs at least one beam, and the idler straight is beams or one KE-0009 (idler_insertions): no assembled joint puts a bend or the idler onto a bend.",
+    "_note": "KE-0008 beams per straight. The drive straight is KE-0009, which only the drive can precede, plus drive_beams. The middle and idler straights are each beams or one KE-0009 (middle_insertions, idler_insertions): no assembled joint puts a bend or the idler onto a bend.",
     "drive_beams": 0,
-    "middle_beams": 1,
+    "middle_beams": 0,
+    "middle_insertions": 1,
     "idler_beams": 0,
     "idler_insertions": 1,
-    "symmetry_note": "Kyle asked for a symmetric U (2026-12-06), so a second KE-0009 replaces the idler leg's beam and both legs match. The designer allows chain installation pieces anywhere between idler and drive, with at least 100 mm of straight between a bend and anything else (base-kit page). KE-0001 joins the idler to KE-0009. No model joins a KE-0009 to a bend's entry, so that joint is KE-0063's beam-to-bend one: KE-0008 and KE-0009 are each the same from either end, and both take the idler at the same place."
+    "symmetry_note": "Kyle asked for a symmetric U (2026-12-06), so a second KE-0009 replaces the idler leg's beam and both legs match. The designer allows chain installation pieces anywhere between idler and drive, with at least 100 mm of straight between a bend and anything else (base-kit page). KE-0001 joins the idler to KE-0009. No model joins a KE-0009 to a bend's entry, so that joint is KE-0063's beam-to-bend one: KE-0008 and KE-0009 are each the same from either end, and both take the idler at the same place.",
+    "middle_note": "Plan 1480 (2026-12-08): a third KE-0009 replaces the middle KE-0008 beam, so the legs come 150 mm closer and the arm, standing midway between them, can reach both chain tops with the gripper plumb. It joins bend 1's entry as the idler leg's KE-0009 joins bend 2's, and bend 2 follows it as KE-0063's bend follows its own KE-0009."
   },
   "chain": {
     "pitch_mm": 20.0,
@@ -23,5 +25,41 @@
     "_note": "The arm clamp is not modelled anywhere, so it is covered by a keep-out around the m1 axis: the base footprint (74 mm) plus room for a clamp.",
     "arm_keepout_mm": 150.0,
     "camera_keepout_mm": 60.0
+  },
+  "cell": {
+    "_what": "Stated inputs to cad/ke50/u_cell.py, plan 1480's reach study. Everything else it uses is read at run time from the kit, the arm model, calibration.json, cameras.json, bom.json and the conveyor firmware.",
+    "block_mm": 25.0,
+    "offsets": {
+      "_why": "How far the validator moves and turns the block at random (plan 1480).",
+      "along_mm": 5.0,
+      "across_mm": 5.0,
+      "yaw_deg": 20.0
+    },
+    "line": {
+      "speed_mm_s": 40.0,
+      "_speed_why": "Half the stop zone, speed x detection period x (1 + missed frames) / 2, has to fit inside the along-chain offset the grasp is checked at. The study prints the speed cap that sets and stops if this speed is over it. 40 mm/s is a round speed under the cap; the motor's top speed would make the zone alone wider than the grasp allows.",
+      "ramp_mm_s2": 200.0,
+      "_ramp_why": "Assumed, not measured: the firmware's stop lets the motors coast and nobody has timed the U's coast-down. A worm gearmotor stops sooner than this, and it is far below what slides a block on the links. It only moves the trigger point, not the zone's length, so time the coast-down before trusting the trigger.",
+      "camera": "bench",
+      "detect_fps": 8.8,
+      "_detect_why": "Tag detection on the bench camera's 1080p frames at quad_decimate 2.0 runs at 8.8 fps (docs/bench-tasks-2026-07-31.md). That rate, not the camera's own frame rate, sets how often the line's position is known.",
+      "capture_frames": 1,
+      "missed_frames": 1,
+      "_frames_why": "A frame takes one camera frame period to reach the detector. One detection may miss the tag, so the zone allows for the next one.",
+      "face_clear_mm": 30.0,
+      "_face_why": "Plan 1480: once stopped, the block's downstream face stays this far short of where the chain turns down around the drive sprocket."
+    },
+    "grip": {
+      "tip_clear_mm": 5.0,
+      "_why": "The jaw tips stay this far above the chain's link tops at the grasp, room for the links' play and the arm's repeatability."
+    },
+    "lift": {
+      "clear_mm": 30.0,
+      "_why": "Plan 1480: the block's bottom clears the highest part of the U under the swing by this much."
+    },
+    "desk": {
+      "edge_clear_mm": 10.0,
+      "_why": "Every part of the U stays this far in from a table edge, so it is not set down exactly on the edge."
+    }
   }
 }

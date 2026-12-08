@@ -304,20 +304,27 @@ def compose(layout: dict) -> dict:
 
     n_drv = int(layout["straights"]["drive_beams"])
     n_mid = int(layout["straights"]["middle_beams"])
+    n_mk9 = int(layout["straights"]["middle_insertions"])
     n_idl = int(layout["straights"]["idler_beams"])
     n_ik9 = int(layout["straights"]["idler_insertions"])
-    if n_mid < 1 or n_drv < 0 or (n_idl, n_ik9) != (0, 1) and (n_idl < 1 or n_ik9 != 0):
-        raise SystemExit("the middle straight needs a beam and the idler straight either beams or one KE-0009: "
+    if n_drv < 0 or any((n_b, n_k) != (0, 1) and (n_b < 1 or n_k != 0)
+                        for n_b, n_k in ((n_mid, n_mk9), (n_idl, n_ik9))):
+        raise SystemExit("the middle and idler straights each need beams or one KE-0009: "
                          "no assembled joint puts a bend or the idler onto a bend")
     ck = centre(union(i["bbox"] for i in k63.groups[k9]))
     turn_k9 = shift(ck[0], ck[1], 0.0) @ rot_z(180.0) @ shift(-ck[0], -ck[1], 0.0)
-    if n_ik9:
+    if n_mk9 or n_ik9:
         def turned(b):
             return [2 * ck[0] - b[3], 2 * ck[1] - b[4], b[2], 2 * ck[0] - b[0], 2 * ck[1] - b[1], b[5]]
         if not beam_turns or not all(any(j["part"] == i["part"] and np.allclose(turned(i["bbox"]), j["bbox"], atol=0.05)
                                          for j in k63.groups[k9]) for i in k63.groups[k9]):
-            raise SystemExit("KE-0009 or KE-0008 is not the same from either end, so the idler-leg KE-0009's joint "
-                             "to the bend can't be taken from KE-0063's beam-to-bend joint")
+            raise SystemExit("KE-0009 or KE-0008 is not the same from either end, so a KE-0009's joint after a bend "
+                             "can't be taken from KE-0063's beam-to-bend joint")
+
+    def k9_after(x):
+        return (canon(x @ A(mid_beam), "after_bend") @ FLIP @ inv(A(ret_second)) @ A(idler) @ inv(idler01)
+                @ turn_k9)
+
     eye = np.eye(4)
     place = [(drive, eye, "drive"), (battery, x_stand, "stand"), (k9, eye, "insertion")]
     xd = eye
@@ -328,16 +335,21 @@ def compose(layout: dict) -> dict:
             place.append((ret_second, p @ inv(A(ret_second)), f"drive beam {n + 1}"))
         xd = p @ inv(A(ret_second)) @ A(idler) @ inv(idler01)
     place.append((bend, xd, "bend 1"))
-    p, like = xd @ A(mid_beam), "after_bend"
-    place.append((mid_beam, xd, "middle beam 1"))
-    for n in range(n_mid - 1):
-        p, like = canon(p, like) @ inv(A(ret_first)) @ A(ret_second), "after_beam"
-        place.append((ret_second, p @ inv(A(ret_second)), f"middle beam {n + 2}"))
-    xb = canon(p, like) @ inv(A(ret_second)) @ A(idler) @ inv(idler01)
+    if n_mk9:
+        # KE-0063 joins its own KE-0009 straight to its bend, so bend 2 takes the KE-0009's placement as it is
+        xb = k9_after(xd)
+        place.append((k9, xb, "middle insertion"))
+    else:
+        p, like = xd @ A(mid_beam), "after_bend"
+        place.append((mid_beam, xd, "middle beam 1"))
+        for n in range(n_mid - 1):
+            p, like = canon(p, like) @ inv(A(ret_first)) @ A(ret_second), "after_beam"
+            place.append((ret_second, p @ inv(A(ret_second)), f"middle beam {n + 2}"))
+        xb = canon(p, like) @ inv(A(ret_second)) @ A(idler) @ inv(idler01)
     place.append((bend, xb, "bend 2"))
     p, like = xb @ A(mid_beam), "after_bend"
     if n_ik9:
-        xk = canon(p, like) @ FLIP @ inv(A(ret_second)) @ A(idler) @ inv(idler01) @ turn_k9
+        xk = k9_after(xb)
         place.append((k9, xk, "idler insertion"))
         xi = xk @ idler01 @ inv(A(idler))
     else:
@@ -860,6 +872,10 @@ def bom():
         "the U's parts from `cad/ke50/u_layout.json` and the kit's models, with the same code `build` uses, writes "
         "the counts beside this doc as `u-counts.json`, and takes the tags and records from `cad/ke50/bom.json`. "
         "Don't edit either file by hand: change bom.json or the U, then run the command again.",
+        "",
+        "## Changes",
+        "",
+        *(f"- {c}" for c in spec["changes"]),
         "",
         "## Summary",
         "",

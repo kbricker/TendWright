@@ -5,15 +5,15 @@
   "stand: KE-005",
   "insertion: KE-0009",
   "bend 1: KE-0012",
-  "middle beam 1: KE-0008",
+  "middle insertion: KE-0009",
   "bend 2: KE-0012",
   "idler insertion: KE-0009",
   "idler: KE-0004"
  ],
  "chain": {
   "pitch_mm": 20.0,
-  "path_length_mm": 3091.65,
-  "links": 155,
+  "path_length_mm": 2791.65,
+  "links": 140,
   "link": "1 KE-0057 + 1 KE-0058 + 1 DA022 pin"
  },
  "statuses": {
@@ -52,7 +52,7 @@
    "kind": "insert",
    "size": "M3x5x4",
    "kit_code": "AB012",
-   "count": 16,
+   "count": 20,
    "status": "in U"
   },
   {
@@ -60,20 +60,14 @@
    "kind": "insert",
    "size": "M4x6x6",
    "kit_code": "AB016",
-   "count": 131,
+   "count": 126,
    "status": "in U"
   },
   {
    "item": "DA022 pin",
    "kind": "pin",
    "kit_code": "DA022",
-   "count": 155,
-   "status": "in U"
-  },
-  {
-   "item": "KE-0008",
-   "kind": "printed",
-   "count": 1,
+   "count": 140,
    "status": "in U"
   },
   {
@@ -217,13 +211,13 @@
   {
    "item": "KE-0045",
    "kind": "printed",
-   "count": 2,
+   "count": 3,
    "status": "in U"
   },
   {
    "item": "KE-0046",
    "kind": "printed",
-   "count": 4,
+   "count": 6,
    "status": "in U"
   },
   {
@@ -241,25 +235,19 @@
   {
    "item": "KE-0051",
    "kind": "printed",
-   "count": 6,
-   "status": "in U"
-  },
-  {
-   "item": "KE-0053",
-   "kind": "printed",
-   "count": 2,
+   "count": 8,
    "status": "in U"
   },
   {
    "item": "KE-0054",
    "kind": "printed",
-   "count": 15,
+   "count": 12,
    "status": "in U"
   },
   {
    "item": "KE-0055",
    "kind": "printed",
-   "count": 15,
+   "count": 12,
    "status": "in U"
   },
   {
@@ -271,13 +259,13 @@
   {
    "item": "KE-0057",
    "kind": "printed",
-   "count": 155,
+   "count": 140,
    "status": "in U"
   },
   {
    "item": "KE-0058",
    "kind": "printed",
-   "count": 155,
+   "count": 140,
    "status": "in U"
   },
   {
@@ -287,19 +275,7 @@
    "status": "in U"
   },
   {
-   "item": "KE-0064",
-   "kind": "printed",
-   "count": 1,
-   "status": "in U"
-  },
-  {
    "item": "KE-0065",
-   "kind": "printed",
-   "count": 2,
-   "status": "in U"
-  },
-  {
-   "item": "KE-0066",
    "kind": "printed",
    "count": 2,
    "status": "in U"
@@ -307,7 +283,7 @@
   {
    "item": "KE-0067",
    "kind": "printed",
-   "count": 3,
+   "count": 4,
    "status": "in U"
   },
   {
@@ -343,7 +319,7 @@
    "kind": "screw",
    "standard": "DIN 7991",
    "size": "M4x8",
-   "count": 8,
+   "count": 12,
    "status": "in U"
   },
   {
@@ -383,7 +359,7 @@
    "kind": "screw",
    "standard": "ISO 4762",
    "size": "M4x12",
-   "count": 48,
+   "count": 44,
    "status": "in U"
   },
   {
@@ -415,7 +391,7 @@
    "kind": "washer",
    "standard": "DIN 125-1",
    "size": "4.3",
-   "count": 15,
+   "count": 12,
    "status": "in U"
   },
   {
@@ -423,7 +399,7 @@
    "kind": "washer",
    "standard": "ISO 10673",
    "size": "N 4",
-   "count": 19,
+   "count": 16,
    "status": "in U"
   },
   {
