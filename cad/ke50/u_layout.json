@@ -12,23 +12,30 @@
     "middle_note": "Plan 1480 (2026-12-08): a third KE-0009 replaces the middle KE-0008 beam, so the legs come 150 mm closer and the arm, standing midway between them, can reach both chain tops with the gripper plumb. It joins bend 1's entry as the idler leg's KE-0009 joins bend 2's, and bend 2 follows it as KE-0063's bend follows its own KE-0009."
   },
   "chain": {
-    "pitch_mm": 20.0,
-    "pick_before_drive_mm": 20.0
-  },
-  "desk_pose": {
-    "_what": "Arm m1 sits on the U's centre line, midway between the legs, m1_along_mm out from the drive axle toward the U's mouth. yaw_deg is the bench heading of the top run as it reaches the drive, so 0 puts the base square to the back wall.",
-    "_why": "Along the arm's own heading (170.1159 deg, so -9.88 here) the U fits the desk but comes 58.6 mm from the low camera, inside its 60 mm keep-out. -9.6 deg is the nearest heading that clears it, and only with m1 about 60.5 mm out from the drive axle.",
-    "yaw_deg": -9.6,
-    "m1_along_mm": 60.5
+    "pitch_mm": 20.0
   },
   "clearance": {
-    "_note": "The arm clamp is not modelled anywhere, so it is covered by a keep-out around the m1 axis: the base footprint (74 mm) plus room for a clamp.",
-    "arm_keepout_mm": 150.0,
     "camera_keepout_mm": 60.0
   },
   "cell": {
-    "_what": "Stated inputs to cad/ke50/u_cell.py, plan 1480's reach study. Everything else it uses is read at run time from the kit, the arm model, calibration.json, cameras.json, bom.json and the conveyor firmware.",
+    "_what": "Stated inputs to cad/ke50/u_cell.py, plan 1480's reach study, and to the cell scene sim/ucell/scene.py, which also reads block and overview. Everything else the study uses is read at run time from the kit, the arm model, calibration.json, cameras.json, bom.json and the conveyor firmware.",
     "block_mm": 25.0,
+    "block": {
+      "_what": "The cell scene's block: a block_mm cube printed in this bom.json material at bom.json's print settings, which give its mass, with a tag36h11 sticker on its top face.",
+      "material": "PETG",
+      "tag_id": 19,
+      "_tag_id_why": "No other tag uses it: IDs 0-7 are the 40 mm bench sheet (docs/bench-apriltags.html), 8-15 the 20 mm sheet (docs/bench-apriltags-20mm.html), and 16-18 the arm's tags (docs/arm-apriltags-25mm.html). 19 is the first free ID.",
+      "tag_mm": 20.0,
+      "_tag_mm_why": "docs/tag-sensing.md: a 20 mm tag (its black square) is the working size, a 25 mm sticker with one cell of quiet zone each side, so it covers the block's top face.",
+      "sticker_mm": 0.1,
+      "_sticker_why": "A paper label's thickness. Drawn only: the sticker has no collision and no mass."
+    },
+    "overview": {
+      "_what": "The cell scene's overview still and its viewer's opening camera: a free camera aimed at the middle of the U's footprint, its azimuth taken from the top run's bench heading.",
+      "azimuth_from_top_run_deg": 215.0,
+      "elevation_deg": -38.0,
+      "distance_m": 1.5
+    },
     "offsets": {
       "_why": "How far the validator moves and turns the block at random (plan 1480).",
       "along_mm": 5.0,

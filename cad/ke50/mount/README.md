@@ -50,4 +50,4 @@ These are from `build.log` when this was written.
 
 ## For the sim
 
-`placement.json` holds, for each piece, the matrix that takes its STL (mm, print pose) into the KE-0063 kit frame that `u_desk.compose` and `u_cell.py` use. It also holds the arm base's pose in that frame. No sim code loads it yet.
+`placement.json` holds, for each piece, the matrix that takes its STL (mm, print pose) into the KE-0063 kit frame that `u_desk.compose` and `u_cell.py` use. It also holds the arm base's pose in that frame. `sim/ucell/scene.py` loads it: it places each piece through the study's desk placement, and its selftest checks the arm base against it.

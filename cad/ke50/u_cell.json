@@ -2,8 +2,24 @@
  "_what": "Plan 1480's reach study, written by cad/ke50/u_cell.py. Regenerated on every run; never edit it by hand. Millimetres and degrees unless named.",
  "inputs": {
   "stated": {
-   "_what": "Stated inputs to cad/ke50/u_cell.py, plan 1480's reach study. Everything else it uses is read at run time from the kit, the arm model, calibration.json, cameras.json, bom.json and the conveyor firmware.",
+   "_what": "Stated inputs to cad/ke50/u_cell.py, plan 1480's reach study, and to the cell scene sim/ucell/scene.py, which also reads block and overview. Everything else the study uses is read at run time from the kit, the arm model, calibration.json, cameras.json, bom.json and the conveyor firmware.",
    "block_mm": 25.0,
+   "block": {
+    "_what": "The cell scene's block: a block_mm cube printed in this bom.json material at bom.json's print settings, which give its mass, with a tag36h11 sticker on its top face.",
+    "material": "PETG",
+    "tag_id": 19,
+    "_tag_id_why": "No other tag uses it: IDs 0-7 are the 40 mm bench sheet (docs/bench-apriltags.html), 8-15 the 20 mm sheet (docs/bench-apriltags-20mm.html), and 16-18 the arm's tags (docs/arm-apriltags-25mm.html). 19 is the first free ID.",
+    "tag_mm": 20.0,
+    "_tag_mm_why": "docs/tag-sensing.md: a 20 mm tag (its black square) is the working size, a 25 mm sticker with one cell of quiet zone each side, so it covers the block's top face.",
+    "sticker_mm": 0.1,
+    "_sticker_why": "A paper label's thickness. Drawn only: the sticker has no collision and no mass."
+   },
+   "overview": {
+    "_what": "The cell scene's overview still and its viewer's opening camera: a free camera aimed at the middle of the U's footprint, its azimuth taken from the top run's bench heading.",
+    "azimuth_from_top_run_deg": 215.0,
+    "elevation_deg": -38.0,
+    "distance_m": 1.5
+   },
    "offsets": {
     "_why": "How far the validator moves and turns the block at random (plan 1480).",
     "along_mm": 5.0,

@@ -1,9 +1,9 @@
+import dataclasses
 import json
 import math
 import os
 import re
 import sys
-import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -15,6 +15,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 LAYOUT = HERE / "u_layout.json"
+STUDY = HERE / "u_cell.json"
 BOM = HERE / "bom.json"
 BOM_DOC = REPO / "docs" / "conveyor" / "ke50-bom-2026-12-06.md"
 COUNTS = BOM_DOC.with_name("u-counts.json")
@@ -140,6 +141,10 @@ def grams(model: Model, part: str, density: float, prt: dict) -> float:
     a, b, c = t[:, 0], t[:, 1], t[:, 2]
     vol = abs(float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum())) / 6.0
     area = float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()) / 2.0
+    return print_grams(vol, area, density, prt)
+
+
+def print_grams(vol: float, area: float, density: float, prt: dict) -> float:
     shell = min(vol, area * prt["wall_mm"])
     return density * (shell + prt["infill"] * (vol - shell)) / 1000.0
 
@@ -441,10 +446,8 @@ def compose(layout: dict) -> dict:
         for k, v in link_ref.items():
             insts.append({"part": v["part"], "t": f @ rel[k], "role": "chain", "path": v["path"]})
 
-    pick_xy, _ = at(segs, float(layout["chain"]["pick_before_drive_mm"]))
-    pick = np.array([pick_xy[0], pick_xy[1], chain_top])
-    tail_xy, _ = at(segs, l_xy - float(layout["chain"]["pick_before_drive_mm"]))
-    tail = np.array([tail_xy[0], tail_xy[1], chain_top])
+    # a top-run link body in its loop frame: x along its travel, y across, z up from the pin axis
+    link = corners(k63.parts[body["part"]]["bbox_local"]) @ rel["body"].T
 
     for i in insts:
         pts = verts(k63, i["part"]) @ i["t"][:3, :3].T + i["t"][:3, 3]
@@ -453,8 +456,8 @@ def compose(layout: dict) -> dict:
     floor = min(float(i["lo"][2]) for i in insts)
 
     return {"k63": k63, "insts": insts, "omitted": omitted, "motor": {"centre": motor_c, "out": motor_out},
-            "motor_dev": motor_dev, "drive_xy": drive_xy, "travel": travel, "floor": floor, "pick": pick, "tail": tail,
-            "segs": segs,
+            "motor_dev": motor_dev, "drive_xy": drive_xy, "travel": travel, "floor": floor,
+            "link": {"lo": link[:, :3].min(axis=0), "hi": link[:, :3].max(axis=0)}, "segs": segs,
             "chain_top": chain_top, "loop": loop, "n_links": n_links, "spacing": spacing,
             "l_xy": l_xy, "r_drive": r_drive, "r_idler": r_idler, "idler_off": idler_off,
             "sprocket_off": sprocket_off, "drive_dev": drive_dev, "stand_dev": stand_dev, "pivots": (piv_a, piv_b),
@@ -468,13 +471,37 @@ def centre_line(u: dict, along: float) -> np.ndarray:
     return u["drive_xy"] + along * t + lat / 2 * np.array([-t[1], t[0]])
 
 
-def desk_transform(layout: dict, cell, u: dict) -> np.ndarray:
-    p = layout["desk_pose"]
-    mm = cell.bench.to_m * 1000.0
+def place(u: dict, x_mm: float, y_mm: float, yaw_deg: float, m1_along_mm: float) -> np.ndarray:
+    # kit frame to bench: m1, on the U's centre line m1_along_mm along the travel from the drive axle, lands on
+    # (x_mm, y_mm) with the U's feet on the desk, and the top run heads yaw_deg as it reaches the drive
     top_run = math.degrees(math.atan2(u["travel"][1], u["travel"][0]))
-    m = centre_line(u, p["m1_along_mm"])
-    return (shift(cell.arm_x * mm, cell.arm_y * mm, -u["floor"]) @ rot_z(p["yaw_deg"] - top_run)
-            @ shift(-m[0], -m[1], 0.0))
+    m = centre_line(u, m1_along_mm)
+    return shift(x_mm, y_mm, -u["floor"]) @ rot_z(yaw_deg - top_run) @ shift(-m[0], -m[1], 0.0)
+
+
+def study() -> dict:
+    return json.loads(STUDY.read_text(encoding="utf-8"))
+
+
+def desk_transform(s: dict, u: dict) -> np.ndarray:
+    # the study's placement, the only one: m1 on the pick line, where u_cell.py puts it
+    d = s["desk"]
+    mm = d["to_m"] * 1000.0
+    return place(u, d["x"] * mm, d["y"] * mm, d["u_yaw_deg"], -s["stop"]["pick_mm"])
+
+
+def on_mount(cell, s: dict):
+    d = s["desk"]
+    if d["units"] != cell.bench.units or d["to_m"] != cell.bench.to_m:
+        raise SystemExit(f"the study placed the arm in {d['units']}, the bench is in {cell.bench.units}: "
+                         "rerun cad/ke50/u_cell.py")
+    a = d["arm"]
+    return dataclasses.replace(cell, arm_x=a["x"], arm_y=a["y"], arm_yaw_deg=a["yaw_deg"])
+
+
+def arm_pose(s: dict) -> tuple:
+    a = s["desk"]["arm"]
+    return a["x"], a["y"], a["yaw_deg"], a["rise"]
 
 
 def dist_to_poly(p, poly) -> float:
@@ -490,7 +517,7 @@ def dist_to_poly(p, poly) -> float:
     return best
 
 
-def fit(layout: dict, cell, u: dict, w: np.ndarray) -> dict:
+def fit(cell, u: dict, w: np.ndarray) -> dict:
     mm = cell.bench.to_m * 1000.0
     polys, bad, lo, hi, inside = [], 0.0, np.full(2, math.inf), np.full(2, -math.inf), math.inf
     solids = [(i["plan"], i["hi"][2]) for i in u["insts"]]
@@ -513,23 +540,22 @@ def fit(layout: dict, cell, u: dict, w: np.ndarray) -> dict:
                                    for s in cell.bench.surfaces))
         polys.append(xy)
         top = max(top, zmax - u["floor"])
-    m1 = np.array([cell.arm_x, cell.arm_y]) * mm
-    arm_gap = min(dist_to_poly(m1, poly) for poly in polys)
     cams = []
     for cam in cell.cameras:
         if getattr(cam, "x", None) is not None and getattr(cam, "y", None) is not None:
             cams.append((cam.name, min(dist_to_poly(np.array([cam.x, cam.y]) * mm, poly) for poly in polys)))
-    return {"off_table": bad, "inside": inside, "lo": lo, "hi": hi, "arm_gap": arm_gap, "cams": cams, "top": top,
+    return {"off_table": bad, "inside": inside, "lo": lo, "hi": hi, "cams": cams, "top": top,
             "own": own_hi - own_lo}
 
 
-def bench_scene(layout: dict, u: dict):
+def bench_scene(u: dict):
     import mujoco
-    from sim.bench_scene import GROUP_FIXTURE, build_spec, load_cell, rest_data
+    from sim.bench_scene import GROUP_FIXTURE, build_spec, load_cell
 
-    cell = load_cell()
-    w = desk_transform(layout, cell, u)
-    spec = build_spec(cell.bench, cell.shadows, cell.cameras, cell.arm_pose)
+    s = study()
+    cell = on_mount(load_cell(), s)
+    w = desk_transform(s, u)
+    spec = build_spec(cell.bench, cell.shadows, cell.cameras, arm_pose(s))
     k63 = u["k63"]
     meshes = {}
     tris = 0
@@ -549,9 +575,7 @@ def bench_scene(layout: dict, u: dict):
                                 pos=t[:3, 3] / 1000.0, quat=quat, rgba=COLOURS[kind],
                                 contype=0, conaffinity=0, group=GROUP_FIXTURE)
         tris += part["triangles"]
-    model = spec.compile()
-    data = rest_data(model)
-    return cell, w, model, data, tris
+    return s, cell, w, spec, tris
 
 
 def scene_triangles(model) -> int:
@@ -559,46 +583,6 @@ def scene_triangles(model) -> int:
     from sim.bench_scene import GROUP_OVERHEAD
     return int(sum(model.mesh_facenum[model.geom_dataid[g]] for g in range(model.ngeom)
                    if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH and model.geom_group[g] != GROUP_OVERHEAD))
-
-
-def reach(cell, model, data, pick_m) -> dict:
-    import mujoco
-    from sim.ik import Solver
-    from sim.reach import placement
-    from sim.rig import JOINT_MAPS
-    from sim.twin import Twin
-
-    twin = Twin()
-    solver = Solver(twin)
-    place = placement(cell, twin)
-    jid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "arm_" + JOINT_MAPS[1].model_joint)
-    if jid < 0:
-        raise SystemExit("the bench model has no arm m1 joint")
-    m1 = data.xanchor[jid] * 1000.0
-    c, s = math.cos(math.radians(-place.rot_deg)), math.sin(math.radians(-place.rot_deg))
-
-    def rig(p_mm):
-        d = np.asarray(p_mm) - m1
-        return np.array([c * d[0] - s * d[1], s * d[0] + c * d[1], d[2]])
-
-    target = rig(np.asarray(pick_m) * 1000.0)
-    sol = solver.solve(target)
-    r = math.hypot(target[0], target[1])
-    az = math.atan2(target[1], target[0])
-    out = {"rig": target, "r": r, "az": math.degrees(az), "ok": sol.reachable, "residual": sol.residual_mm,
-           "m1_height": m1[2]}
-    if sol.reachable:
-        lo, hi = r, r + 400.0
-        for _ in range(14):
-            mid = (lo + hi) / 2
-            t = [mid * math.cos(az), mid * math.sin(az), target[2]]
-            if solver.solve(t).reachable:
-                lo = mid
-            else:
-                hi = mid
-        out["r_max"] = lo
-        out["margin"] = lo - r
-    return out
 
 
 def describe(name: str) -> dict:
@@ -695,15 +679,12 @@ def counts(layout: dict, u: dict) -> dict:
 def build():
     layout = json.loads(LAYOUT.read_text(encoding="utf-8"))
     u = compose(layout)
-    cell, w, model, data, u_tris = bench_scene(layout, u)
-    f = fit(layout, cell, u, w)
-    pick_w = (w @ np.append(u["pick"], 1.0))[:3]
-    tail_w = (w @ np.append(u["tail"], 1.0))[:3]
-    rr = reach(cell, model, data, pick_w / 1000.0)
-    rt = reach(cell, model, data, tail_w / 1000.0)
+    s, cell, w, spec, u_tris = bench_scene(u)
+    model = spec.compile()
+    f = fit(cell, u, w)
     mm = cell.bench.to_m * 1000.0
     ext = f["hi"] - f["lo"]
-    segs, pose = u["segs"], layout["desk_pose"]
+    segs, d = u["segs"], s["desk"]
     ends = [(w @ np.r_[p, 0.0, 1.0])[:2] / mm for p in (u["drive_xy"], segs[-1][2])]
     print(f"U layout: {' / '.join(f'{role} {h}' for h, role in u['place'])}")
     off = seg_len(segs[-1]) - seg_len(segs[0])
@@ -711,9 +692,10 @@ def build():
             f"{abs(off):.1f} mm further out than the {'drive' if off > 0 else 'idler'} end")
     print(f"legs: drive straight {seg_len(segs[0]):.1f} mm, idler straight {seg_len(segs[-1]):.1f} mm, so {lineup}; "
           f"base straight {seg_len(segs[2]):.1f} mm")
-    print(f"pose: top run heading {pose['yaw_deg']:+.2f} deg; m1 on the U's centre line, {pose['m1_along_mm']:.1f} mm out from "
-          f"the drive axle; drive axle at ({ends[0][0]:.2f}, {ends[0][1]:.2f}), idler axle at ({ends[1][0]:.2f}, "
-          f"{ends[1][1]:.2f}) {cell.bench.units}")
+    print(f"pose, from the study: top run heading {d['u_yaw_deg']:+.2f} deg; m1 on the U's centre line, "
+          f"{s['stop']['pick_mm']:.1f} mm in from the drive axle, at ({d['x']:.2f}, {d['y']:.2f}) {d['units']} and "
+          f"{s['mount']['m1_above_desk_mm']:.1f} mm above the desk; drive axle at ({ends[0][0]:.2f}, "
+          f"{ends[0][1]:.2f}), idler axle at ({ends[1][0]:.2f}, {ends[1][1]:.2f}) {cell.bench.units}")
     print(f"joint checks: drive-to-KE-0009 KE-0001 vs KE-0063 {u['drive_dev']:.4f}; stand KE-005 placed as KE-0001 has it, "
           f"{u['stand_dev']:.4f} from KE-0063's; motor set on the drive KE-0001 vs KE-0063 {u['motor_dev']:.4f}; "
           f"sprocket off the chain line "
@@ -723,81 +705,16 @@ def build():
           f"y {f['lo'][1] / mm:.2f}..{f['hi'][1] / mm:.2f} {cell.bench.units}); top {f['top']:.1f} mm above the desk")
     print(f"chain: path {u['loop']:.1f} mm (two runs of {u['l_xy']:.1f}, sprocket and idler pitch radii "
           f"{u['r_drive']:.2f} / {u['r_idler']:.2f}) = {u['loop'] / layout['chain']['pitch_mm']:.2f} pitches "
-          f"-> {u['n_links']} links at {u['spacing']:.3f} mm")
-    print(f"chain top {u['chain_top'] - u['floor']:.2f} mm above the U's feet; drive-end pick at bench "
-          f"({pick_w[0] / mm:.2f}, {pick_w[1] / mm:.2f}), idler-end chain top at ({tail_w[0] / mm:.2f}, "
-          f"{tail_w[1] / mm:.2f}) {cell.bench.units}, each {layout['chain']['pick_before_drive_mm']:.0f} mm in from its end")
-    for name, r in (("drive-end pick", rr), ("idler-end chain top", rt)):
-        verdict = "REACHABLE" if r["ok"] else "NOT REACHABLE"
-        extra = f", farthest reachable at that height and azimuth {r['r_max']:.0f} mm, margin {r['margin']:.0f} mm" if r["ok"] else ""
-        print(f"reach to the {name} (IK, rig {r['rig'][0]:.1f}, {r['rig'][1]:.1f}, {r['rig'][2]:.1f} mm; m1 "
-              f"{r['m1_height']:.1f} mm above the desk): {verdict}, r {r['r']:.0f} mm, azimuth {r['az']:+.1f} deg, "
-              f"residual {r['residual']:.2f} mm{extra}")
+          f"-> {u['n_links']} links at {u['spacing']:.3f} mm; chain top {u['chain_top'] - u['floor']:.2f} mm above "
+          f"the U's feet")
+    nominal = [r for r in s["margins"] if r["along_mm"] == r["across_mm"] == r["yaw_deg"] == 0.0]
+    print(f"reach, from the study (cad/ke50/u_cell.py): gripper plumb, worst margin {s['mount']['worst_margin_mm']:.1f} mm "
+          f"over the block's offsets; nominal out/in "
+          + ", ".join(f"{r['end']} {r['stage']} {r['out_mm']:.1f}/{r['in_mm']:.1f}" for r in nominal) + " mm")
     print(f"fit: {'inside the desk edges by at least %.1f mm' % f['inside'] if f['off_table'] == 0 else 'OFF THE DESK by up to %.1f mm' % f['off_table']}; "
-          f"arm m1 to the U {f['arm_gap']:.0f} mm "
-          f"(keep-out {layout['clearance']['arm_keepout_mm']:.0f}); "
           + ", ".join(f"camera {n} {d:.1f} mm (keep-out {layout['clearance']['camera_keepout_mm']:.0f})" for n, d in f["cams"]))
     print(f"U triangles rendered {u_tris:,}; scene triangles drawn "
           f"{scene_triangles(model):,} (arm collision hulls, hidden by default, not counted)")
-    return layout, u, cell, w, model, data, f, rr
-
-
-def stills():
-    import mujoco
-    from sim.bench_scene import GROUP_OVERHEAD, _write_png
-
-    layout, u, cell, w, model, data, f, rr = build()
-    out = kit() / "derived" / "stills"
-    out.mkdir(parents=True, exist_ok=True)
-
-    def world(p):
-        return (w @ np.append(p, 1.0))[:3] / 1000.0
-
-    yaw = layout["desk_pose"]["yaw_deg"]
-    mid = np.r_[(f["lo"] + f["hi"]) / 2000.0, 0.08]
-    motor = world(u["motor"]["centre"])
-    out_dir = w[:3, :3] @ u["motor"]["out"]
-    views = {
-        "u_overview": (mid, yaw + 215.0, -38.0, 1.5),
-        "u_drive_end": (motor, math.degrees(math.atan2(-out_dir[1], -out_dir[0])) + 40.0, -28.0, 0.45),
-        "u_bend": (world(np.r_[u["pivots"][1][:2], u["chain_top"]]), yaw + 135.0, -50.0, 0.65),
-    }
-    opt = mujoco.MjvOption()
-    mujoco.mjv_defaultOption(opt)
-    opt.geomgroup[:] = 1
-    opt.geomgroup[GROUP_OVERHEAD] = 0
-    opt.sitegroup[:] = 0
-    written = []
-    with mujoco.Renderer(model, height=1000, width=1500) as r:
-        cam = mujoco.MjvCamera()
-        mujoco.mjv_defaultCamera(cam)
-        for name, (look, az, el, dist) in views.items():
-            cam.lookat[:] = look
-            cam.azimuth, cam.elevation, cam.distance = az, el, dist
-            r.update_scene(data, camera=cam, scene_option=opt)
-            path = out / f"{name}.png"
-            _write_png(path, r.render())
-            written.append(path)
-    for p in written:
-        print(f"still: {p}")
-
-
-def view():
-    import mujoco
-    import mujoco.viewer
-    from sim.bench_scene import GROUP_OVERHEAD
-
-    layout, u, cell, w, model, data, f, rr = build()
-    print("opening the MuJoCo viewer - close the window to exit")
-    with mujoco.viewer.launch_passive(model, data) as v:
-        v.opt.geomgroup[:] = 1
-        v.opt.geomgroup[GROUP_OVERHEAD] = 0
-        v.cam.lookat[:] = np.r_[(f["lo"] + f["hi"]) / 2000.0, 0.08]
-        v.cam.distance = 1.6
-        v.cam.azimuth, v.cam.elevation = layout["desk_pose"]["yaw_deg"] + 215.0, -38.0
-        while v.is_running():
-            v.sync()
-            time.sleep(0.05)
 
 
 def bom():
@@ -942,14 +859,10 @@ def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "build"
     if cmd == "build":
         build()
-    elif cmd == "stills":
-        stills()
-    elif cmd == "view":
-        view()
     elif cmd == "bom":
         bom()
     else:
-        print("usage: uv run python -I cad/ke50/u_desk.py [build|stills|view|bom]")
+        print("usage: uv run python -I cad/ke50/u_desk.py [build|bom]")
         return 2
     return 0
 

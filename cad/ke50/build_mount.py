@@ -805,7 +805,7 @@ def main():
                  "Regenerated on every run; never edit it by hand.",
         "frame": "KE-0063's kit frame in mm: the one cad/ke50/u_desk.py's compose() places the U in and "
                  "u_cell.py measures m1, the pick and the place in. Each matrix takes a piece's STL (mm, print "
-                 "pose) into it. The sim places a piece with desk_transform(layout, cell, u) @ matrix, position "
+                 "pose) into it. The sim places a piece with desk_transform(study, u) @ matrix, position "
                  "/ 1000 and mesh scale 0.001, as u_desk.bench_scene places the kit's own parts.",
         "desk_z": round(floor, 4),
         "arm_base": [[round(float(v), 6) for v in row] for row in K @ B],

@@ -553,9 +553,8 @@ def desk_fit(cfg, cell, u, geo):
     fine = best_at(np.arange(yaw0 - YAW_STEP_DEG, yaw0 + YAW_STEP_DEG + 1e-9, YAW_STEP_DEG / 100))
     d1 = min(f[0] for f in fine)
     moved, _, yaw, p = min((f for f in fine if f[0] <= d1 + 0.5), key=lambda f: f[1])
-    layout = {"desk_pose": {"yaw_deg": float(yaw), "m1_along_mm": geo["m1_along"]}}
     placed = dataclasses.replace(cell, arm_x=float(p[0] / mm), arm_y=float(p[1] / mm))
-    check = U.fit(layout, placed, u, U.desk_transform(layout, placed, u))
+    check = U.fit(placed, u, U.place(u, placed.arm_x * mm, placed.arm_y * mm, float(yaw), geo["m1_along"]))
     return {"moved_mm": moved, "u_yaw_deg": float(yaw), "x": float(p[0] / mm), "y": float(p[1] / mm),
             "arm_yaw_deg": float(wrap(yaw + arm_off)), "off_table_mm": float(check["off_table"]),
             "inside_mm": float(check["inside"]), "units": cell.bench.units, "to_m": cell.bench.to_m,
