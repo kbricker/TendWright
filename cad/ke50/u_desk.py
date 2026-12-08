@@ -548,14 +548,41 @@ def fit(cell, u: dict, w: np.ndarray) -> dict:
             "own": own_hi - own_lo}
 
 
+def cell_frame(s: dict, u: dict, w: np.ndarray) -> np.ndarray:
+    # u_layout.json's cell.cameras frame, to bench mm: origin on the desk under m1, +x the top run's travel at the
+    # pick, +y from m1 toward the pick
+    t = np.asarray(u["travel"], float)
+    m1 = centre_line(u, -s["stop"]["pick_mm"])
+    n = np.array([-t[1], t[0]])
+    if n @ (at(u["segs"], s["stop"]["pick_mm"])[0] - m1) < 0:
+        n = -n
+    f = np.eye(4)
+    f[:3, :3] = np.column_stack([np.r_[t, 0.0], np.r_[n, 0.0], [0.0, 0.0, 1.0]])
+    f[:3, 3] = np.r_[m1, u["floor"]]
+    return w @ f
+
+
+def fixed_cameras(cfg: dict, s: dict, u: dict, w: np.ndarray) -> dict:
+    f = cell_frame(s, u, w)
+    return {n: {**c, "eye": (f @ np.r_[c["eye_mm"], 1.0])[:3], "aim": (f @ np.r_[c["aim_mm"], 1.0])[:3],
+                "up": f[:3, :3] @ np.asarray(c["up"], float), "post": (f @ np.r_[c["post_mm"], 0.0, 1.0])[:3]}
+            for n, c in cfg["cameras"].items() if isinstance(c, dict) and "post_mm" in c}
+
+
 def bench_scene(u: dict):
     import mujoco
-    from sim.bench_scene import GROUP_FIXTURE, build_spec, load_cell
+    from sim.bench_scene import GROUP_FIXTURE, Camera, build_spec, load_cell
 
     s = study()
     cell = on_mount(load_cell(), s)
     w = desk_transform(s, u)
-    spec = build_spec(cell.bench, cell.shadows, cell.cameras, arm_pose(s))
+    # the U cell's own cameras, not cell.json's: the scene draws them, and fit's keep-out measures their posts
+    mm = cell.bench.to_m * 1000.0
+    cams = fixed_cameras(json.loads(LAYOUT.read_text(encoding="utf-8"))["cell"], s, u, w)
+    cell = dataclasses.replace(cell, cameras=tuple(
+        Camera(name=n, z=float(c["eye"][2] / mm), x=float(c["post"][0] / mm), y=float(c["post"][1] / mm),
+               notes=c["_why"]) for n, c in cams.items()))
+    spec = build_spec(cell.bench, cell.shadows, (), arm_pose(s))
     k63 = u["k63"]
     meshes = {}
     tris = 0

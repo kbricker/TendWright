@@ -36,6 +36,46 @@
       "elevation_deg": -38.0,
       "distance_m": 1.5
     },
+    "cameras": {
+      "_what": "The U cell's cameras, used only by the cell scene (sim/ucell/scene.py) and by u_desk build's camera keep-out; cell.json's bench and low stay as they are for the old bench. A fixed camera is an eye, an aim and an image-up direction in the cell frame: mm, origin on the desk under m1, +x the top run's travel at the pick, +y from m1 toward the pick, +z up. It hangs from a boom off a post of section_mm square extrusion standing on the desk at post_mm. The wrist camera has no post: it rides the arm's wrist roll body on the SO-ARM100 hex-nut mount, which places it. Every camera is the ELP-USBFHD01M-L36, so each takes sim/bench_scene.py's documented ELP field-of-view placeholder and the resolution of the cameras.json entry named in registry. body_mm is the board and lens box drawn at the eye.",
+      "floor_px_per_cell": 4.0,
+      "_floor_why": "docs/tag-sensing.md section 2: 4.0 px/cell is the demonstrated detection floor for tag36h11, measured on the tag's black square (its side in px over 8 cells).",
+      "bench": {
+        "_why": "Overhead, near nadir over the U's mouth: it sees the block at the stop trigger, in the zone and at the place with the arm at home, both legs across the image's long side. Held by a boom over the place leg and the arm from a post on the desk outside the U on the place side.",
+        "eye_mm": [0.0, 0.0, 650.0],
+        "aim_mm": [0.0, 0.0, 231.0],
+        "up": [1.0, 0.0, 0.0],
+        "post_mm": [0.0, -400.0],
+        "section_mm": 20.0,
+        "body_mm": [38.0, 38.0, 25.0],
+        "registry": "bench"
+      },
+      "low": {
+        "_why": "A side view across the mouth from outside the pick leg, looking along the jaws' faces rather than through them, raised from chain-top height only until it reads the top tag of the block held at the lift: 20 deg down from the lifted tag, 164 mm over the chain top, gives 4.25 px/cell; 15 deg gives 3.3. It serves the grasp check only: the place is the overhead camera's to judge (plan 1480's VERIFY), as from here the far leg is 1 px/cell and behind the arm. Clamped to the front of a post on the desk outside the U, just inside the desk's edge.",
+        "eye_mm": [0.0, 470.0, 369.8],
+        "aim_mm": [0.0, 225.0, 281.0],
+        "up": [0.0, 0.0, 1.0],
+        "post_mm": [0.0, 490.0],
+        "section_mm": 20.0,
+        "body_mm": [38.0, 38.0, 25.0],
+        "registry": "low"
+      },
+      "wrist": {
+        "_why": "On 717.4's hex-nut wrist mount, placed from its geometry (sim/ucell/scene.py seat): its face flat on the wrist roll follower's, its two screw holes on the follower's two, its pin in the follower's counterbore, and the camera on the axis of its four module holes, looking out of the plate toward the jaws. The module sits on the plate's front face, beside the mount's arm. The mount is drawn for a 32 mm module on a 27 mm square of M2 holes: the arm's root meets the plate 16.0 mm from their centre. The ELP's board is 38 mm square, so centred on those holes it runs into the arm by about 3 mm and does not fit the mount as drawn; the pose is the mount's all the same. body_mm here is that board, 38 x 38 x 2 mm, and its lens 19.05 mm proud of it, both Kyle-measured (cad/camera-mount/generate_mounts.py): the board flat on the plate, the eye at the lens.",
+        "mount_step": "sim/assets/so101_wrist_cam/SO-ARM101_camera_wrist_mount.step",
+        "mount_stl": "sim/assets/so101_wrist_cam/SO-ARM101_camera_wrist_mount.stl",
+        "_mount_source": "TheRobotStudio/SO-ARM100 commit 3357c8be4c7932fd1cd207c9001e95e1b95245e9, Optional/SO101_Wrist_Cam_Hex-Nut_Mount_32x32_UVC_Module/stl/SO-ARM101_camera_wrist_mount.step and .stl, unchanged; Apache-2.0, its LICENSE beside them.",
+        "follower": {
+          "_why": "What on the wrist roll follower the mount mates with, where each opens on the follower's outer face, and the way into it, in mm in the frame of the vendored mesh wrist_roll_follower_so101_v1 (the mesh is in metres): the two 3.2 mm screw holes with the hex-nut recesses behind them, and the 4 mm counterbore of a servo screw, 5.8 mm deep, that the mount's 3.4 mm pin enters. Read from the same repo's STEP/SO101/Follower_Specific/Wrist_Roll_Follower_SO101.step, whose frame is the mesh's, and checked on the mesh.",
+          "screw_holes_mm": [[-5.0, -24.218, 24.35], [3.1, -24.218, 24.35]],
+          "pin_hole_mm": [-8.8, -24.218, 14.1],
+          "pin_hole_r_mm": 2.0,
+          "into": [0.0, 1.0, 0.0]
+        },
+        "body_mm": [38.0, 38.0, 21.05],
+        "registry": "bench"
+      }
+    },
     "offsets": {
       "_why": "How far the validator moves and turns the block at random (plan 1480).",
       "along_mm": 5.0,
