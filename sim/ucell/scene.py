@@ -1273,6 +1273,9 @@ def selftest() -> int:
     from sim.ucell import vision
 
     checks += vision.checks(c)
+    from sim.ucell import cell
+
+    checks += cell.checks(c)
     print(f"mount pieces that collide: {', '.join(c['solid'])}; the rest are drawn only")
     from cad.ke50.u_cell import NEAR_REACH_MM
 
@@ -1334,32 +1337,56 @@ def stills() -> int:
 
 
 def view() -> int:
+    # The cell's loop, live: from the block at rest on the place point and the arm home, the cell's logic
+    # (sim/ucell/cell.py) cycle after cycle, each transition printed; the cameras skip the occlusion passes, which
+    # only the validator's numbers need. Paced to real time when the sim runs faster; the sim-to-wall ratio is
+    # printed when the window closes
     import mujoco.viewer
+
+    from sim.ucell import cell as C
+    from sim.ucell import vision as V
+
+    class Closed(Exception):
+        pass
 
     c = build()
     cam = overview(c)
     model, dt = c["model"], c["model"].opt.timestep
-    # the ride, live: the line at the study's speed carries the block round the U from just past the place point,
-    # and is told to stop by its own phase so the block comes to rest on the pick
-    at, stop_at = start(c)
-    line = Line(c)
-    line.command(c["cfg"]["line"]["speed_mm_s"])
+    r = fresh(c)
+    at = locate(c["u"], place_point(c["u"], c["s"]))[0]
+    put(r, at)
     n = max(1, round(FRAME_S / dt))
-    print(f"opening the MuJoCo viewer - the block rides the U from {at:.0f} mm round both bends to the pick at "
-          f"{c['s']['stop']['pick_mm']:.0f} mm, where the line stops; close the window to exit")
-    with mujoco.viewer.launch_passive(model, c["data"]) as v:
+    kit = V.tools(c)
+    print(f"opening the MuJoCo viewer - the cell's loop from the block on the place point, {at:.0f} mm round the U "
+          f"from the drive end; close the window to exit")
+    with mujoco.viewer.launch_passive(model, r["data"]) as v:
         groups(v.opt)
         v.cam.lookat[:] = cam.lookat
         v.cam.azimuth, v.cam.elevation, v.cam.distance = cam.azimuth, cam.elevation, cam.distance
-        while v.is_running():
-            t0 = time.perf_counter()
-            for _ in range(n):
-                if line.target and line.phase >= stop_at:
-                    line.command(0.0)
-                step(c, line)
-            draw(c, line.phase)
+        steps, t0 = [0], time.perf_counter()
+
+        def frame(cell):
+            steps[0] += 1
+            if steps[0] % n:
+                return
+            if not v.is_running():
+                raise Closed
+            draw(r, cell.line.phase)
             v.sync()
-            time.sleep(max(0.0, n * dt - (time.perf_counter() - t0)))
+            time.sleep(max(0.0, cell.now() - (time.perf_counter() - t0)))
+
+        cell = C.Cell(r, kit, np.random.default_rng(V.SEED), frame=frame, say=print)
+        try:
+            cell.run()
+            cell.watch()
+            while True:
+                cell.tick()
+        except Closed:
+            pass
+        finally:
+            cell.eyes.close()
+        wall = time.perf_counter() - t0
+    print(f"{cell.now():.1f} s of sim in {wall:.1f} s wall: {cell.now() / wall:.2f} to 1")
     return 0
 
 

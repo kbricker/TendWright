@@ -89,15 +89,15 @@ class Eyes:
     # The cell's cameras for one run: built when it starts, closed when it ends. Each renders the scene at its own rate
     # in sim time, its next frame due at the next multiple of its period. A frame also carries how much of the tag the
     # arm hides, which each decision reports and none decides on: the view rendered again with the arm taken out shows
-    # where the tag would be, so no pose is read for it. A camera's pose comes from the model alone, on state of its
-    # own: a fixed camera's from the scene, the wrist camera's by forward kinematics at the arm's measured joints, as
-    # on hardware.
-    def __init__(self, c):
+    # where the tag would be, so no pose is read for it. Those two passes are skipped without occlusion, and the frame
+    # then reports none. A camera's pose comes from the model alone, on state of its own: a fixed camera's from the
+    # scene, the wrist camera's by forward kinematics at the arm's measured joints, as on hardware.
+    def __init__(self, c, occlusion=True):
         import cv2
         from sim.twin import WRIST_BODY
 
         mujoco, model = c["mj"], c["model"]
-        self.c, self.fps = c, rates(c)
+        self.c, self.fps, self.occlusion = c, rates(c), occlusion
         self.next = dict.fromkeys(self.fps, 0.0)
         self.opt = mujoco.MjvOption()
         mujoco.mjv_defaultOption(self.opt)
@@ -175,28 +175,31 @@ class Eyes:
         r, cam = self.rs[key], f"cell_{name}"
         r.update_scene(data, camera=cam, scene_option=self.opt)
         rgb = r.render()
-        r.enable_segmentation_rendering()
-        try:
-            r.update_scene(data, camera=cam, scene_option=self.opt)
-            seg = r.render()
-            k = model.camera(cam).id
-            far = data.cam_xpos[k] + data.cam_xmat[k].reshape(3, 3)[:, 2] * FAR_M
-            arm = set(self.arm.tolist())
-            for i in range(r.scene.ngeom):
-                g = r.scene.geoms[i]
-                if g.objtype == mujoco.mjtObj.mjOBJ_GEOM and g.objid in arm:
-                    g.pos[:] = far
-            bare = r.render()
-        finally:
-            r.disable_segmentation_rendering()
-        geom = int(mujoco.mjtObj.mjOBJ_GEOM)
-        tag = (bare[..., 1] == geom) & (bare[..., 0] == self.tag)
-        over = seg[tag]
-        hid = int(((over[:, 1] == geom) & np.isin(over[:, 0], self.arm)).sum())
+        shown = hid = 0
+        if self.occlusion:
+            r.enable_segmentation_rendering()
+            try:
+                r.update_scene(data, camera=cam, scene_option=self.opt)
+                seg = r.render()
+                k = model.camera(cam).id
+                far = data.cam_xpos[k] + data.cam_xmat[k].reshape(3, 3)[:, 2] * FAR_M
+                arm = set(self.arm.tolist())
+                for i in range(r.scene.ngeom):
+                    g = r.scene.geoms[i]
+                    if g.objtype == mujoco.mjtObj.mjOBJ_GEOM and g.objid in arm:
+                        g.pos[:] = far
+                bare = r.render()
+            finally:
+                r.disable_segmentation_rendering()
+            geom = int(mujoco.mjtObj.mjOBJ_GEOM)
+            tag = (bare[..., 1] == geom) & (bare[..., 0] == self.tag)
+            over = seg[tag]
+            shown = int(tag.sum())
+            hid = int(((over[:, 1] == geom) & np.isin(over[:, 0], self.arm)).sum())
         t, fps = float(data.time), self.fps[name]
         self.next[name] = (math.floor(t * fps + 1e-6) + 1) / fps
         self.render_s.append(time.perf_counter() - t0)
-        return {"cam": name, "t": t, "rgb": rgb, "tag_px": int(tag.sum()), "hidden_px": hid}
+        return {"cam": name, "t": t, "rgb": rgb, "tag_px": shown, "hidden_px": hid}
 
     def read(self, frame, ticks=None, solve=True) -> dict:
         # what a decision knows from a frame: whether the block's tag is in it, by its ID; its corners, their centre and
