@@ -574,13 +574,13 @@ def build() -> dict:
     from sim.bench_scene import GROUP_FIXTURE, GROUP_HIDDEN, rest_data
     from sim.ucell import arm
 
-    from cad.ke50.u_cell import line_speed
+    from cad.ke50.u_cell import line_values
 
     layout = json.loads(U.LAYOUT.read_text(encoding="utf-8"))
     cfg = layout["cell"]
     u = U.compose(layout)
     s, cell, w, spec, _ = U.bench_scene(u, chain=False)
-    line_speed(cfg["line"], s["stop"]["motor_top_mm_s"])
+    line_values(cfg, s["stop"]["motor_top_mm_s"], s["inputs"]["camera_fps"])
     names, drives = surfaces(spec, mujoco, u, w, GROUP_HIDDEN)
     links = chain(spec, mujoco, u, w, GROUP_FIXTURE, U.COLOURS["chain"])
     doc, solid = mount(spec, mujoco, w, GROUP_FIXTURE, U.COLOURS["printed"],

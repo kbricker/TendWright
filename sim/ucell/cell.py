@@ -493,8 +493,17 @@ def validate(c, cycles=CYCLES) -> int:
           f"across, turned {y:+.2f} deg (seed {V.SEED})", flush=True)
     try:
         cell.run(lambda _: len(truth.cycles) >= cycles)
+        if cell.state == "FAULT":
+            # the fault's queued stop reaches the line, the line coasts down and the block comes to rest
+            cell.settle()
     finally:
         cell.eyes.close()
+    if cell.state == "FAULT":
+        st = c["s"]["stop"]
+        print(f"validate: after the fault the line at {cell.line.speed:g} mm/s; the block at rest at "
+              f"{V.station(r, V.truth(r)):.2f} mm (zone {st['zone_from_mm']:.2f} to {st['zone_to_mm']:.2f}), "
+              f"{float(np.linalg.norm(r['data'].qvel[truth.dof:truth.dof + 3])) * 1000.0:.4f} mm/s, "
+              f"{'on' if truth.on else 'OFF'} the chain", flush=True)
     ok = len(truth.cycles) == cycles and all(truth.cycles)
     print(f"validate: {'PASS' if ok else 'FAIL'}: {sum(truth.cycles)} of {cycles} cycles pass"
           + (f", {cycles - len(truth.cycles)} not run after the fault" if len(truth.cycles) < cycles else "")
@@ -557,17 +566,30 @@ def checks(c) -> list:
     out.append((f"cell: the chain jammed as the line starts: {jammed.state} ({jammed.why}) at {at:.3f} s, its deadline "
                 f"{jammed.due:.3f} s", jammed.state == "FAULT" and (jammed.why or "").startswith("RUN")
                 and "deadline" in jammed.why and at <= jammed.due + c["model"].opt.timestep))
-    from cad.ke50.u_cell import line_speed
+    from cad.ke50.u_cell import read_inputs, stop_zone
 
-    top, refused = st["motor_top_mm_s"], []
-    for bad in (0.0, -v, math.nextafter(top, math.inf)):
+    # each number the line runs by given bad entries in turn, in memory, through the study's own stop zone: each is
+    # refused by name; the layout's own values load
+    inp = read_inputs({"cell": cfg}, u)
+    walk = [("speed_mm_s", 0.0), ("speed_mm_s", -v), ("speed_mm_s", math.nextafter(inp["top_mm_s"], math.inf)),
+            ("ramp_mm_s2", -200.0), ("ramp_mm_s2", 0.0), ("detect_fps", 0.0), ("detect_fps", math.inf),
+            ("capture_frames", 0), ("capture_frames", 1.5), ("missed_frames", -1), ("missed_frames", 0.5),
+            ("missed_frames", True), ("face_clear_mm", -1.0), ("face_clear_mm", math.nan)]
+    tries = [(f"the line's {k}", {**cfg, "line": {**cfg["line"], k: x}}, inp) for k, x in walk]
+    tries.append(("the line camera's frame rate", cfg, {**inp, "camera_fps": 0.0}))
+    tries += [(f"camera {n}'s detect_fps", {**cfg, "cameras": {**cfg["cameras"], n: {**x, "detect_fps": 0.0}}}, inp)
+              for n, x in cfg["cameras"].items() if isinstance(x, dict) and "detect_fps" in x]
+    refused = []
+    for name, bad, i in tries:
         try:
-            line_speed({**cfg["line"], "speed_mm_s": bad}, top)
-        except SystemExit:
-            refused.append(bad)
-    out.append((f"layout: a line speed of 0, below it or over the motor's top speed ({top:.2f} mm/s) is refused as "
-                f"the layout loads, {len(refused)} of 3; its own {v:g} mm/s loads",
-                len(refused) == 3 and line_speed(cfg["line"], top) == v))
+            stop_zone(bad, i, u)
+        except SystemExit as e:
+            refused += [name] if name in str(e) else []
+    own = stop_zone(cfg, inp, u)
+    out.append((f"layout: each number the line runs by, given a bad entry, is refused by name as the layout loads: "
+                f"{len(refused)} of {len(tries)} ({len(walk)} line entries, the line camera's frame rate, "
+                f"{len(tries) - len(walk) - 1} cameras' detection rates); its own values load, a coast of "
+                f"{own['coast_mm']:.1f} mm", len(refused) == len(tries) and own["coast_mm"] > 0.0))
     x = trial(c, kit, near, V.SEED + 2, line=Deaf)
     out.append((f"cell: the line's first stop lost: {x['cell'].state} ({x['cell'].why}); the block came to rest "
                 f"{x['margin']:.1f} mm short of the end of the U",

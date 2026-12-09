@@ -216,18 +216,35 @@ def read_inputs(layout, u):
             "firmware_hz": int(rate), "firmware_period_s": (1000 // int(rate)) / 1000.0, "rails": rails}
 
 
-def line_speed(ln, top):
-    # the layout's line speed, refused unless above 0 and at most the motor's top speed: never clamped
-    v = ln["speed_mm_s"]
-    if not 0.0 < v <= top:
-        raise SystemExit(f"the layout's line speed, {v} mm/s, is not above 0 and at most the motor's top speed, "
-                         f"{top:.2f} mm/s")
-    return v
+def line_values(cfg, top, fps):
+    # every number the line runs by, refused outside its physical domain as the layout loads, never clamped, each
+    # refused value named: the speed above 0 and at most the motor's top speed; the ramp, the detection rate, the line
+    # camera's frame rate and each camera's own detection rate above 0; the capture frames a whole number from 1, as a
+    # frame takes a camera frame period at least to reach the detector; the missed frames a whole number from 0; the
+    # face clearance 0 or more. A number is an int or a float, never a bool, and finite
+    ln, real = cfg["line"], (int, float)
+    v, a, det, cap, miss, face = (ln[k] for k in ("speed_mm_s", "ramp_mm_s2", "detect_fps", "capture_frames",
+                                                  "missed_frames", "face_clear_mm"))
+    rules = [("the line's speed_mm_s", v, type(v) in real and 0.0 < v <= top,
+              f"above 0 and at most the motor's top speed, {top:.2f} mm/s"),
+             ("the line's ramp_mm_s2", a, type(a) in real and 0.0 < a < math.inf, "above 0"),
+             ("the line's detect_fps", det, type(det) in real and 0.0 < det < math.inf, "above 0"),
+             ("the line camera's frame rate", fps, type(fps) in real and 0.0 < fps < math.inf, "above 0"),
+             ("the line's capture_frames", cap, type(cap) is int and cap >= 1, "a whole number from 1"),
+             ("the line's missed_frames", miss, type(miss) is int and miss >= 0, "a whole number from 0"),
+             ("the line's face_clear_mm", face, type(face) in real and 0.0 <= face < math.inf, "0 or more")]
+    rules += [(f"camera {n}'s detect_fps", c["detect_fps"],
+               type(c["detect_fps"]) in real and 0.0 < c["detect_fps"] < math.inf, "above 0")
+              for n, c in cfg["cameras"].items() if isinstance(c, dict) and "detect_fps" in c]
+    bad = [f"{name}, {x!r}, is not {domain}" for name, x, ok, domain in rules if not ok]
+    if bad:
+        raise SystemExit("the layout is refused, never clamped: " + "; ".join(bad))
 
 
 def stop_zone(cfg, inp, u):
     ln, b = cfg["line"], cfg["block_mm"]
-    v, a = line_speed(ln, inp["top_mm_s"]), ln["ramp_mm_s2"]
+    line_values(cfg, inp["top_mm_s"], inp["camera_fps"])
+    v, a = ln["speed_mm_s"], ln["ramp_mm_s2"]
     # along the chain the block reaches out to its corners: its half-length at the largest yaw the cell accepts
     psi = math.radians(cfg["offsets"]["yaw_deg"])
     half = b / 2 * (math.cos(psi) + math.sin(psi))
