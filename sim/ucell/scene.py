@@ -1270,6 +1270,9 @@ def selftest() -> int:
     from sim.ucell import arm
 
     checks += arm.checks(c)
+    from sim.ucell import vision
+
+    checks += vision.checks(c)
     print(f"mount pieces that collide: {', '.join(c['solid'])}; the rest are drawn only")
     from cad.ke50.u_cell import NEAR_REACH_MM
 

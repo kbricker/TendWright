@@ -180,12 +180,13 @@ def run(c, p, blk, upto=None, record=False) -> dict:
     return {"c": c, "watch": watch, "moves": done}
 
 
-def poses(c) -> list:
-    # the block at rest on the chain at the pick, square to it, and at each corner of the validator's offsets: moved
-    # along and across the chain and turned about its own vertical. Each a frame in the cell, in mm
+def poses(c, station=None) -> list:
+    # the block at rest on the chain at a path station, by default the pick, square to it, and at each corner of the
+    # validator's offsets: moved along and across the chain and turned about its own vertical. Each a frame in the
+    # cell, in mm
     u, w, s, cfg = c["u"], c["w"], c["s"], c["cfg"]
     o, b = cfg["offsets"], cfg["block_mm"]
-    xy, along = U.at(u["segs"], s["stop"]["pick_mm"])
+    xy, along = U.at(u["segs"], s["stop"]["pick_mm"] if station is None else station)
     left = np.array([-along[1], along[0]])
     out = [("centre", 0.0, 0.0, 0.0)] + [
         (f"{a:+g} mm along, {x:+g} across, {y:+g} deg", a, x, y) for a in (-o["along_mm"], o["along_mm"])

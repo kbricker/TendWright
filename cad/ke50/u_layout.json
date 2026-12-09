@@ -65,7 +65,9 @@
         "post_mm": [0.0, 490.0],
         "section_mm": 20.0,
         "body_mm": [38.0, 38.0, 25.0],
-        "registry": "low"
+        "registry": "low",
+        "detect_fps": 4.7,
+        "_detect_why": "Tag reads a second, the rate the cell's vision (sim/ucell/vision.py) renders this camera at in sim time. It sees the lifted tag 20 deg down, foreshortened, and quad_decimate 2.0 destroys a foreshortened tag: at 1.0 low read 120 of 120 frames, at 4.7 fps against 8.8 at 1080p (docs/bench-tasks-2026-07-31.md B). The bench camera's rate is the study's line.detect_fps."
       },
       "wrist": {
         "_why": "On 717.4's hex-nut wrist mount, placed from its geometry (sim/ucell/scene.py seat): its face flat on the wrist roll follower's, its two screw holes on the follower's two, its pin in the follower's counterbore, and the camera on the axis of its four module holes, looking out of the plate toward the jaws. The module sits on the plate's front face, beside the mount's arm. The mount is drawn for a 32 mm module on a 27 mm square of M2 holes: the arm's root meets the plate 16.0 mm from their centre. The ELP's board is 38 mm square, so centred on those holes it runs into the arm by about 3 mm and does not fit the mount as drawn; the pose is the mount's all the same. body_mm here is that board, 38 x 38 x 2 mm, and its lens 19.05 mm proud of it, both Kyle-measured (cad/camera-mount/generate_mounts.py): the board flat on the plate, the eye at the lens.",
@@ -80,7 +82,9 @@
           "into": [0.0, 1.0, 0.0]
         },
         "body_mm": [38.0, 38.0, 21.05],
-        "registry": "bench"
+        "registry": "bench",
+        "detect_fps": 8.8,
+        "_detect_why": "Tag reads a second, the rate the cell's vision (sim/ucell/vision.py) renders this camera at in sim time: it looks down the jaws onto the block's top tag within about 14 deg of square, as the bench camera looks at a flat tag, so it reads at quad_decimate 2.0 at the bench's measured 8.8 fps on 1080p frames (docs/bench-tasks-2026-07-31.md B)."
       }
     },
     "offsets": {
