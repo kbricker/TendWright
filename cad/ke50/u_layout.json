@@ -58,16 +58,16 @@
         "registry": "bench"
       },
       "low": {
-        "_why": "A side view across the mouth from outside the pick leg, looking along the jaws' faces rather than through them, raised from chain-top height only until it reads the top tag of the block held at the lift: 20 deg down from the lifted tag, 164 mm over the chain top, gives 4.25 px/cell; 15 deg gives 3.3. It serves the grasp check only: the place is the overhead camera's to judge (plan 1480's VERIFY), as from here the far leg is 1 px/cell and behind the arm. Clamped to the front of a post on the desk outside the U, just inside the desk's edge.",
-        "eye_mm": [0.0, 470.0, 369.8],
-        "aim_mm": [0.0, 225.0, 281.0],
+        "_why": "A side view of the block held at the lift, from outside the pick leg, in the jaws' plane once the wrist has rolled the block square to the chain (sim/ucell/arm.py, the square move), so it looks along the jaws' faces rather than through them. 32 deg down and 150 mm from the lifted tag, 154 mm over the chain top: steeper reads more px/cell, and past about 35 deg the gripper body hides part of the tag, so it sits 3 deg short of that for the arm's slop in physics. At the 9 squared lifts it reads 10.8 to 12.1 px/cell, none of the tag hidden. Its body, boom and post clear the arm's collision hulls by 62.5, 72.1 and 104.8 mm at every pose of every move of the 9 plans, against the layout's 60 mm camera keep-out. It serves the grasp check only: the place is the overhead camera's to judge (plan 1480's VERIFY). Clamped to the front of a post on the desk, 71 mm outside the U.",
+        "eye_mm": [-5.0, 352.0, 360.0],
+        "aim_mm": [-5.0, 225.0, 281.0],
         "up": [0.0, 0.0, 1.0],
-        "post_mm": [0.0, 490.0],
+        "post_mm": [-5.0, 395.0],
         "section_mm": 20.0,
         "body_mm": [38.0, 38.0, 25.0],
         "registry": "low",
         "detect_fps": 4.7,
-        "_detect_why": "Tag reads a second, the rate the cell's vision (sim/ucell/vision.py) renders this camera at in sim time. It sees the lifted tag 20 deg down, foreshortened, and quad_decimate 2.0 destroys a foreshortened tag: at 1.0 low read 120 of 120 frames, at 4.7 fps against 8.8 at 1080p (docs/bench-tasks-2026-07-31.md B). The bench camera's rate is the study's line.detect_fps."
+        "_detect_why": "Tag reads a second, the rate the cell's vision (sim/ucell/vision.py) renders this camera at in sim time. It sees the lifted tag foreshortened, 32 deg down, and quad_decimate 2.0 destroys a foreshortened tag: from the old site, 20 deg down, at 1.0 low read 120 of 120 frames, at 4.7 fps against 8.8 at 1080p (docs/bench-tasks-2026-07-31.md B). The bench camera's rate is the study's line.detect_fps."
       },
       "wrist": {
         "_why": "On 717.4's hex-nut wrist mount, placed from its geometry (sim/ucell/scene.py seat): its face flat on the wrist roll follower's, its two screw holes on the follower's two, its pin in the follower's counterbore, and the camera on the axis of its four module holes, looking out of the plate toward the jaws. The module sits on the plate's front face, beside the mount's arm. The mount is drawn for a 32 mm module on a 27 mm square of M2 holes: the arm's root meets the plate 16.0 mm from their centre. The ELP's board is 38 mm square, so centred on those holes it runs into the arm by about 3 mm and does not fit the mount as drawn; the pose is the mount's all the same. body_mm here is that board, 38 x 38 x 2 mm, and its lens 19.05 mm proud of it, both Kyle-measured (cad/camera-mount/generate_mounts.py): the board flat on the plate, the eye at the lens.",

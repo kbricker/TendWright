@@ -1390,11 +1390,17 @@ def view() -> int:
     return 0
 
 
+def validate() -> int:
+    from sim.ucell import cell as C
+
+    return C.validate(build(), int(sys.argv[2]) if len(sys.argv) > 2 else C.CYCLES)
+
+
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "selftest"
-    run = {"selftest": selftest, "stills": stills, "view": view}.get(cmd)
+    run = {"selftest": selftest, "stills": stills, "view": view, "validate": validate}.get(cmd)
     if run is None:
-        print("usage: uv run python -I sim/ucell/scene.py [selftest|stills|view]")
+        print("usage: uv run python -I sim/ucell/scene.py [selftest|stills|view|validate [cycles]]")
         return 2
     return run()
 

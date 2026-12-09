@@ -18,7 +18,8 @@ from sim.ucell import scene as S  # noqa: E402
 KE = re.compile(r"KE-\d{4}")
 NEAREST = 3  # the recorded poses, screened nearest by vertices, that the jaws' clearance is measured at in full
 SCREEN = 4096  # about how many points of each mesh the screening takes, in space order
-CARRY = ("lift", "swing")  # the moves the block hangs in the jaws through, over which its slip in them is measured
+# the moves the block hangs in the jaws through, over which its slip in them is measured
+CARRY = ("lift", "square", "swing")
 AWAY = ("swing", "place", "retreat")  # the moves at the place, the same whatever the block's pose at the pick
 
 
@@ -215,12 +216,14 @@ def plans(c) -> list:
 def plan(c, twin, solver, base, blk, g, same=None) -> dict:
     # The cycle's moves for a block at blk, a frame in the cell in mm, as joint poses: from home over the block with
     # the jaws open, down round it with the fixed jaw the layout's margin off its near face, the jaw's servo closing
-    # on it (which pushes it the margin across to the fixed jaw), up, across on j1 to over the place point, down to
-    # set it on the chain there, the jaws open, up, and home. At the place the block sits in the jaws as the study's
-    # grasp has it, against the fixed jaw, so the grip site goes the study's offset from the place point. Home lowers
-    # the shoulder to its rest first and then folds: all at once, each joint on its own ramp, the elbow folds early
-    # and drives the gripper through the shoulder's motor holder, the real meshes as well as the hulls. The moves at
-    # the place are taken from same, a plan for another pose, when given
+    # on it (which pushes it the margin across to the fixed jaw), up, the wrist rolling it square to the chain there,
+    # the jaws closing along its travel, across on j1 to over the place point, down to set it on the chain there, the
+    # jaws open, up, and home. The swing and the place keep the square yaw, so the block is set down square. At the
+    # place the block sits in the jaws as the study's grasp has it, against the fixed jaw, so the grip site goes the
+    # study's offset from the place point. Home lowers the shoulder to its rest first and then folds: all at once,
+    # each joint on its own ramp, the elbow folds early and drives the gripper through the shoulder's motor holder,
+    # the real meshes as well as the hulls. The moves at the place are taken from same, a plan for another pose, when
+    # given
     s, u, w = c["s"], c["u"], c["w"]
     h = s["heights"]
     wide, shut = opened(twin), closed(twin)
@@ -237,16 +240,18 @@ def plan(c, twin, solver, base, blk, g, same=None) -> dict:
             ("pre-grasp", (at(pick, h["lift_site_mm"]), face, g["off"], None, wide)),
             ("grasp", (at(pick, h["grip_site_mm"]), face, g["off"], "pre-grasp", wide)),
             ("lift", (at(pick, h["lift_site_mm"]), face, g["off"], "grasp", shut)),
+            ("square", (at(pick, h["lift_site_mm"]), t, g["off"], "lift", shut)),
             ("swing", (at(place, h["lift_site_mm"]), -t, None, None, shut)),
             ("place", (at(place, h["grip_site_mm"]), -t, None, "swing", shut)),
             ("retreat", (at(place, h["lift_site_mm"]), -t, None, "place", wide))):
         if name not in out:
             out[name] = {**S.aim(c, solver, base, q, f, out.get(seed), off), 6: j6}
     moves = [("pre-grasp", out["pre-grasp"]), ("grasp", out["grasp"]), ("close", {**out["grasp"], 6: shut}),
-             ("lift", out["lift"]), ("swing", out["swing"]), ("place", out["place"]),
+             ("lift", out["lift"]), ("square", out["square"]), ("swing", out["swing"]), ("place", out["place"]),
              ("open", {**out["place"], 6: wide}), ("retreat", out["retreat"]),
              ("lower", {**out["retreat"], 2: rest[2]}), ("home", rest)]
-    return {"twin": twin, "moves": moves, "jaw": {"close": "close", **{n: "hold" for n in ("lift", "swing", "place")}},
+    return {"twin": twin, "moves": moves,
+            "jaw": {"close": "close", **{n: "hold" for n in ("lift", "square", "swing", "place")}},
             "rest": rest, "blk": blk, "place": place, **g}
 
 
@@ -498,8 +503,9 @@ def checks(c) -> list:
          f"short of fully closed); at the pick the pads squeeze "
          + ", ".join(f"{v:.1f} N" for v in first["watch"].squeeze.values()),
          all(holding(twin, r["jaw"]) for r in runs) and max(abs(v - margin) for v in pushes) <= NEAR_MM),
-        (f"the grasp holds: the block slips {span('slip', '.2f')} mm in the jaws over the {' and '.join(CARRY)}, "
-         f"MuJoCo's soft friction creeping, against the place's {bc['place_mm']:g} mm",
+        (f"the grasp holds: the block slips {span('slip', '.2f')} mm in the jaws over the "
+         f"{', '.join(CARRY[:-1])} and {CARRY[-1]}, MuJoCo's soft friction creeping, against the place's "
+         f"{bc['place_mm']:g} mm",
          max(r["slip"] for r in runs) <= bc["place_mm"]),
         (f"set down on the idler leg's chain at the place point: {span('off', '.2f')} mm off it and "
          f"{span('tilt', '.2f')} deg off upright (limits {bc['place_mm']:g}, {bc['place_deg']:g}), resting on the "

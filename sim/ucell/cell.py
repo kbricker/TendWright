@@ -1,6 +1,7 @@
 import math
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +17,8 @@ from sim.ucell import scene as S  # noqa: E402
 from sim.ucell import vision as V  # noqa: E402
 
 ACTIVE = ("RUN", "STOP", "PICK", "SWING", "PLACE", "HOME", "VERIFY")
+LOOKS = ("start", "stop", "rest", "align", "grasp", "place")  # a cycle's decisions, each on a camera's frame
+CYCLES = 10  # the validator's cycles in a row by default (plan 1480)
 
 
 class Cell(StateMachine):
@@ -68,6 +71,8 @@ class Cell(StateMachine):
         self.js = A.joints(r)
         self.watched, self.pending, self.orders = set(), [], []
         self.log, self.why, self.rest, self.target, self.plan = [], None, None, None, None
+        # each decision's name and what it read, its frame's capture state with it, for the validator's score
+        self.decisions = []
         super().__init__()
 
     def now(self) -> float:
@@ -112,7 +117,7 @@ class Cell(StateMachine):
         self.pending = [(w, f) for w, f in self.pending if not (f["cam"] == name and w <= t + 1e-9)]
         return sorted(got, key=lambda f: f["t"])
 
-    def look(self, name, decide) -> dict:
+    def look(self, name, decide, what) -> dict:
         # a decision on the camera's frames as they come in hand: the first that sees the block, or the last of the
         # study's frames, one of them missed, that do not
         was = set(self.watched)
@@ -123,6 +128,7 @@ class Cell(StateMachine):
                 for f in self.ready(name):
                     d, n = decide(f), n + 1
                     if d["seen"] or n > self.missed:
+                        self.decisions.append((what, d))
                         return d
                 self.tick()
         finally:
@@ -158,7 +164,7 @@ class Cell(StateMachine):
         # view, or with it blinded, that sighting only ages, so the stop still falls due before the block reaches the
         # zone, and then on a sighting too old for the stop to stand on: the cell faults there instead, which stops the
         # line as the stop would have.
-        d = self.look("bench", lambda f: V.track(self.eyes, f))
+        d = self.look("bench", lambda f: V.track(self.eyes, f), "start")
         if not d["seen"]:
             return self.fault(f"the overhead does not see the block to start the line ({1 + self.missed} frames)")
         if (out := self.past(d)) is not None:
@@ -180,6 +186,7 @@ class Cell(StateMachine):
                     return self.fault(f"the overhead lost the block: the stop fell due on its sighting at "
                                       f"{newest['station']:.1f} mm, {age:.2f} s old (limit {self.fresh:.2f} s)")
                 self.tell(0.0)
+                self.decisions.append(("stop", newest))
                 return "stop", f"the block {s['ahead']:.1f} mm from the drive end by its sighting {age:.2f} s ago"
 
     def do_STOP(self) -> tuple:
@@ -195,6 +202,7 @@ class Cell(StateMachine):
                     continue
                 if prev is not None and d["zone"] and abs(d["station"] - prev["station"]) <= mm / d["px_cell"]:
                     self.rest = d
+                    self.decisions.append(("rest", d))
                     return "rest", f"at rest at {d['station']:.2f} mm"
                 prev = d
         return self.fault(f"the overhead did not see the block at rest in the zone within {self.rest_s:.2f} s of "
@@ -206,7 +214,7 @@ class Cell(StateMachine):
         q = A.plan(self.r, twin, solver, base, self.rest["target"], g, p0)
         if (out := self.moves(["pre-grasp"], q, {})) is not None:
             return out
-        a = self.look("wrist", lambda f: V.align(self.eyes, f, self.measured()))
+        a = self.look("wrist", lambda f: V.align(self.eyes, f, self.measured()), "align")
         if not a["seen"]:
             return self.fault(f"the wrist camera does not see the block at the pre-grasp ({1 + self.missed} frames)")
         self.target = a["target"]
@@ -220,9 +228,9 @@ class Cell(StateMachine):
         if not A.holding(twin, jaw):
             return self.fault(f"the grasp does not hold: the jaw closed to {abs(jaw - A.closed(twin))} ticks from "
                               f"fully closed (held is more than {self.tol})")
-        if (out := self.moves(["lift"], q, {})) is not None:
+        if (out := self.moves(["lift", "square"], q, {})) is not None:
             return out
-        d = self.look("low", lambda f: V.grasped(self.eyes, f, self.measured(), self.target))
+        d = self.look("low", lambda f: V.grasped(self.eyes, f, self.measured(), self.target), "grasp")
         if not d["held"]:
             return self.fault("the grasp does not hold: the low camera " + (
                 f"reads the tag {d['off_px']:.1f} px from the held block's (limit {d['limit_px']:.1f})"
@@ -245,7 +253,7 @@ class Cell(StateMachine):
         if abs(now[i] - rest[i]) > self.tol:
             return self.fault(f"the arm is not home: joint {i} is {abs(now[i] - rest[i])} ticks off its rest "
                               f"(tolerance {self.tol})")
-        d = self.look("bench", lambda f: V.placed(self.eyes, f))
+        d = self.look("bench", lambda f: V.placed(self.eyes, f), "place")
         bc = self.r["cfg"]["block"]
         if not d["placed"]:
             return self.fault("the place is outside tolerance: " + (
@@ -328,6 +336,150 @@ def trial(c, kit, at, seed, eyes=None, line=None, poke=None, until=None) -> dict
     st = V.station(r, V.truth(r))
     return {"cell": cell, "r": r, "eyes": e, "station": st, "margin": st - c["cfg"]["block_mm"] / 2,
             "sim_s": cell.now(), "wall_s": time.perf_counter() - t0, "speed": cell.line.speed}
+
+
+class Truth:
+    # The validator's score of each cycle, from the line's start to the next, or to FAULT, on the scene's true state,
+    # which the cell never reads: kept through the cell's hooks, at(cell, moment) at each state's entry and each arm
+    # move's start, step(cell) after every physics step. The block is in the jaws while both pads touch it; it rides
+    # them from the lift's start to the open's. The off-chain check applies only outside the grip, from a pad's first
+    # touch on the close until the pads let go at the place: a tip in the jaws' push is the grasp at work, and the
+    # carry and the place judge the grasp.
+    def __init__(self, c):
+        from sim.twin import BASE_BODY
+
+        model = c["model"]
+        body = [model.body(model.geom_bodyid[g]).name for g in range(model.ngeom)]
+
+        def mask(ids):
+            m = np.zeros(model.ngeom, bool)
+            m[list(ids)] = True
+            return m
+
+        self.c = c
+        self.arm = mask(g for g in range(model.ngeom) if body[g].startswith("arm_"))
+        self.pad = mask(g for g in range(model.ngeom) if self.arm[g] and model.geom(g).name.startswith("pad_"))
+        self.base = mask(g for g in range(model.ngeom) if body[g] == "arm_" + BASE_BODY)
+        self.mount = mask(model.geom(n).id for n in c["solid"])
+        b = c["cfg"]["block_mm"]
+        # Out of the jaws the block is on the chain by the ride check's own measure (scene.moving): its centre within
+        # MOVE_MM of resting on the links, tilted under TILT_DEG, and its footprint on them at any yaw. A step with it
+        # touching nothing is no measure: riding the links it floats clear of them for a step at a time, by 0.04 mm.
+        self.rest, self.lat = c["u"]["chain_top"] + b / 2, (c["u"]["link"]["hi"][1] - c["u"]["link"]["lo"][1]
+                                                              - b * math.sqrt(2)) / 2
+        self.to_kit = np.linalg.inv(c["w"])
+        self.blk, self.dof = model.geom("block").id, model.jnt_dofadr[model.joint("block").id]
+        self.floor = c["cfg"]["cameras"]["floor_px_per_cell"]
+        self.cycles, self.moment, self.on, self.t = [], None, False, 0.0
+        self.k = self.blank()
+
+    @staticmethod
+    def blank() -> dict:
+        return {"riding": False, "ride": 0, "loose": 0, "grip": False, "off": 0, "far": np.zeros(3),
+                "touch": Counter()}
+
+    def step(self, cell) -> None:
+        n = cell.data.ncon
+        g1, g2 = cell.data.contact.geom1[:n], cell.data.contact.geom2[:n]
+        b1, b2 = g1 == self.blk, g2 == self.blk
+        other = np.where(b1, g2, g1)[b1 | b2]
+        held, touch = np.unique(other[self.pad[other]]).size == 2, bool(self.pad[other].any())
+        blk = V.truth(self.c)
+        p = self.to_kit @ blk[:, 3]
+        far = (abs(p[2] - self.rest), math.degrees(math.acos(min(1.0, float(blk[2, 2])))),
+               abs(S.locate(self.c["u"], p[:2])[1]))
+        self.on = far[0] <= S.MOVE_MM and far[1] < S.TILT_DEG and far[2] <= self.lat
+        k = self.k
+        if k["riding"]:
+            k["ride"] += 1
+            k["loose"] += not held
+        if self.moment == "close" and touch:
+            k["grip"] = True
+        elif k["grip"] and k["ride"] and not k["riding"] and not touch:  # the ride over, the open begun, let go
+            k["grip"] = False
+        if not k["grip"]:
+            k["off"] += not self.on
+            k["far"] = np.maximum(k["far"], far)
+        bad = (self.arm[g1] | self.arm[g2]) & ~((self.pad[g1] & b2) | (self.pad[g2] & b1)
+                                                | (self.base[g1] & self.mount[g2]) | (self.base[g2] & self.mount[g1]))
+        for i in np.flatnonzero(bad):
+            k["touch"][(self.moment, *sorted((A.who(self.c, int(g1[i])), A.who(self.c, int(g2[i])))))] += 1
+
+    def at(self, cell, moment) -> None:
+        self.moment, k = moment, self.k
+        if moment in ("lift", "open"):
+            k["riding"] = moment == "lift"
+        elif moment == "PICK":
+            k["rest"] = (V.station(cell.r, V.truth(cell.r)),
+                         float(np.linalg.norm(cell.data.qvel[self.dof:self.dof + 3])) * 1000.0, cell.line.speed)
+        elif moment == "VERIFY":
+            blk = V.truth(cell.r)
+            k["placed"] = (float(np.linalg.norm(blk[:2, 3] - cell.eyes.place[:2])),
+                           math.degrees(math.acos(min(1.0, float(blk[2, 2])))), self.on)
+        elif moment in ("RUN", "FAULT"):
+            self.score(cell)
+
+    def score(self, cell) -> None:
+        k, st, bc = self.k, self.c["s"]["stop"], self.c["cfg"]["block"]
+        looks = [(what, d["px_cell"], *cell.eyes.occluded(d)) for what, d in cell.decisions]
+        cell.decisions.clear()
+        rest, placed = k.get("rest"), k.get("placed")
+        ok = (cell.state != "FAULT"
+              and rest is not None and st["zone_from_mm"] <= rest[0] <= st["zone_to_mm"] and rest[1] < S.REST_MM_S
+              and rest[2] == 0.0
+              and k["ride"] > 0 and k["loose"] == 0
+              and placed is not None and placed[0] <= bc["place_mm"] and placed[1] <= bc["place_deg"] and placed[2]
+              and not k["touch"] and k["off"] == 0
+              and sorted(w for w, *_ in looks) == sorted(LOOKS)
+              and all(px >= self.floor and hid == 0 for _, px, _, hid in looks))
+        self.cycles.append(ok)
+        print(f"cycle {len(self.cycles)}: {'PASS' if ok else 'FAIL'}: "
+              + (f"at rest at {rest[0]:.2f} mm (zone {st['zone_from_mm']:.2f} to {st['zone_to_mm']:.2f}), "
+                 f"{rest[1]:.4f} mm/s (limit {S.REST_MM_S:g}), the line at {rest[2]:g} mm/s; "
+                 if rest else "never at rest; ")
+              + f"in the jaws {k['ride']} steps, {k['loose']} of them not held by both pads; "
+              + (f"set down {placed[0]:.2f} mm off the place point, {placed[1]:.2f} deg off upright (limits "
+                 f"{bc['place_mm']:g}, {bc['place_deg']:g}), {'on' if placed[2] else 'OFF'} the chain; " if placed
+                 else "never set down; ")
+              + "the arm touches " + (", ".join(f"{a}/{b} at {m} {n} steps" for (m, a, b), n in k["touch"].items())
+                                      or "only the block, by its pads")
+              + f"; out of the jaws, off the chain {k['off']} steps, at worst {k['far'][0]:.3f} mm off its rest "
+              f"height, {k['far'][1]:.2f} deg tilted, {k['far'][2]:.2f} mm off the centre line (limits "
+              f"{S.MOVE_MM:g}, {S.TILT_DEG:g}, {self.lat:.2f}); px/cell (tag px hidden of shown, floor "
+              f"{self.floor:g}): " + ", ".join(f"{w} {px:.2f} ({hid} of {shown})" for w, px, shown, hid in looks)
+              + f"; {cell.now() - self.t:.1f} s of sim" + (f"; {cell.why}" if cell.state == "FAULT" else ""),
+              flush=True)
+        self.k, self.t = self.blank(), cell.now()
+
+
+def validate(c, cycles=CYCLES) -> int:
+    # Plan 1480's validator, on one fresh build c: the block set on the place point at a random offset drawn from
+    # V.SEED, along and across the chain and turned, within the layout's offsets, the arm home; then that many cycles
+    # of the cell's loop in a row, unaided, each scored by Truth. A line a cycle, then the verdict: 1 on any FAIL
+    from cad.ke50 import u_desk as U
+
+    t0 = time.perf_counter()
+    kit = V.tools(c)
+    rng = np.random.default_rng(V.SEED)
+    u, o, b = c["u"], c["cfg"]["offsets"], c["cfg"]["block_mm"]
+    xy, along = U.at(u["segs"], S.locate(u, S.place_point(u, c["s"]))[0])
+    a, x, y = rng.uniform(-1.0, 1.0, 3) * (o["along_mm"], o["across_mm"], o["yaw_deg"])
+    r = S.fresh(c)
+    S.stage(r, kit[0], {}, c["w"] @ U.shift(*(xy + a * along + x * np.array([-along[1], along[0]])),
+                                            u["chain_top"] + b / 2) @ U.rot_z(S.heading(-along) + y))
+    truth = Truth(r)
+    cell = Cell(r, kit, rng, at=truth.at, frame=truth.step)
+    print(f"validate: {cycles} cycles, the block set on the place point {a:+.2f} mm along the chain, {x:+.2f} mm "
+          f"across, turned {y:+.2f} deg (seed {V.SEED})", flush=True)
+    try:
+        cell.run(lambda _: len(truth.cycles) >= cycles)
+    finally:
+        cell.eyes.close()
+    ok = len(truth.cycles) == cycles and all(truth.cycles)
+    print(f"validate: {'PASS' if ok else 'FAIL'}: {sum(truth.cycles)} of {cycles} cycles pass"
+          + (f", {cycles - len(truth.cycles)} not run after the fault" if len(truth.cycles) < cycles else "")
+          + f"; {cell.now():.1f} s of sim in {time.perf_counter() - t0:.0f} s wall")
+    return 0 if ok else 1
 
 
 def checks(c) -> list:

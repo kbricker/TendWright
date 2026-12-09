@@ -168,38 +168,61 @@ class Eyes:
             S.draw(self.c, phase)
         mujoco.mj_kinematics(model, data)
         mujoco.mj_camlight(model, data)
-        res = self.c["cameras"][name]["res"]
-        key = (res["width"], res["height"])
-        if key not in self.rs:
-            self.rs[key] = mujoco.Renderer(model, height=key[1], width=key[0])
-        r, cam = self.rs[key], f"cell_{name}"
-        r.update_scene(data, camera=cam, scene_option=self.opt)
+        r = self.renderer(name)
+        r.update_scene(data, camera=f"cell_{name}", scene_option=self.opt)
         rgb = r.render()
-        shown = hid = 0
-        if self.occlusion:
-            r.enable_segmentation_rendering()
-            try:
-                r.update_scene(data, camera=cam, scene_option=self.opt)
-                seg = r.render()
-                k = model.camera(cam).id
-                far = data.cam_xpos[k] + data.cam_xmat[k].reshape(3, 3)[:, 2] * FAR_M
-                arm = set(self.arm.tolist())
-                for i in range(r.scene.ngeom):
-                    g = r.scene.geoms[i]
-                    if g.objtype == mujoco.mjtObj.mjOBJ_GEOM and g.objid in arm:
-                        g.pos[:] = far
-                bare = r.render()
-            finally:
-                r.disable_segmentation_rendering()
-            geom = int(mujoco.mjtObj.mjOBJ_GEOM)
-            tag = (bare[..., 1] == geom) & (bare[..., 0] == self.tag)
-            over = seg[tag]
-            shown = int(tag.sum())
-            hid = int(((over[:, 1] == geom) & np.isin(over[:, 0], self.arm)).sum())
+        shown, hid = self.hide(data, name) if self.occlusion else (0, 0)
         t, fps = float(data.time), self.fps[name]
         self.next[name] = (math.floor(t * fps + 1e-6) + 1) / fps
         self.render_s.append(time.perf_counter() - t0)
-        return {"cam": name, "t": t, "rgb": rgb, "tag_px": shown, "hidden_px": hid}
+        return {"cam": name, "t": t, "rgb": rgb, "tag_px": shown, "hidden_px": hid,
+                "state": (data.qpos.copy(), data.mocap_pos.copy(), data.mocap_quat.copy())}
+
+    def renderer(self, name, seg=False):
+        mujoco, model = self.c["mj"], self.c["model"]
+        res = self.c["cameras"][name]["res"]
+        key = (res["width"], res["height"], seg)
+        if key not in self.rs:
+            # segments drawn multisampled blend their ids at the edges, at times into one no geom has: one sample each
+            keep = model.vis.quality.offsamples
+            model.vis.quality.offsamples = 0 if seg else keep
+            try:
+                self.rs[key] = mujoco.Renderer(model, height=key[1], width=key[0])
+            finally:
+                model.vis.quality.offsamples = keep
+        return self.rs[key]
+
+    def hide(self, data, name) -> tuple:
+        # the tag's pixels in the camera's view with the arm taken out, and how many of them the arm hides, on data's
+        # kinematics: the view rendered as segments, with the arm and again with it moved behind the camera
+        mujoco, model = self.c["mj"], self.c["model"]
+        r, cam = self.renderer(name, seg=True), f"cell_{name}"
+        r.enable_segmentation_rendering()
+        try:
+            r.update_scene(data, camera=cam, scene_option=self.opt)
+            seg = r.render()
+            k = model.camera(cam).id
+            far = data.cam_xpos[k] + data.cam_xmat[k].reshape(3, 3)[:, 2] * FAR_M
+            arm = set(self.arm.tolist())
+            for i in range(r.scene.ngeom):
+                g = r.scene.geoms[i]
+                if g.objtype == mujoco.mjtObj.mjOBJ_GEOM and g.objid in arm:
+                    g.pos[:] = far
+            bare = r.render()
+        finally:
+            r.disable_segmentation_rendering()
+        geom = int(mujoco.mjtObj.mjOBJ_GEOM)
+        tag = (bare[..., 1] == geom) & (bare[..., 0] == self.tag)
+        over = seg[tag]
+        return int(tag.sum()), int(((over[:, 1] == geom) & np.isin(over[:, 0], self.arm)).sum())
+
+    def occluded(self, d) -> tuple:
+        # hide() for a decision after the fact, on the state its frame was captured at
+        mujoco, model, kin = self.c["mj"], self.c["model"], self.kin
+        kin.qpos[:], kin.mocap_pos[:], kin.mocap_quat[:] = d["state"]
+        mujoco.mj_kinematics(model, kin)
+        mujoco.mj_camlight(model, kin)
+        return self.hide(kin, d["cam"])
 
     def read(self, frame, ticks=None, solve=True) -> dict:
         # what a decision knows from a frame: whether the block's tag is in it, by its ID; its corners, their centre and
@@ -208,7 +231,8 @@ class Eyes:
         t0 = time.perf_counter()
         name = frame["cam"]
         out = {"cam": name, "t": frame["t"], "seen": False, "block": None, "px_cell": 0.0, "centre_px": None,
-               "hidden": frame["hidden_px"] > 0, "hidden_px": frame["hidden_px"], "tag_px": frame["tag_px"]}
+               "hidden": frame["hidden_px"] > 0, "hidden_px": frame["hidden_px"], "tag_px": frame["tag_px"],
+               "state": frame["state"]}
         for i, k in detect(self.det, frame["rgb"]):
             if i == self.c["block"]["tag_id"]:
                 side = float(np.linalg.norm(k - np.roll(k, 1, axis=0), axis=1).min())
@@ -339,9 +363,9 @@ def tools(c) -> tuple:
 def staged(c, kit) -> dict:
     # Each decision on the scene posed by hand (scene.stage), at the pick and its 8 corners of the validator's offsets
     # and at the place and its corners: the overhead with the arm home and the block in the zone; the wrist camera at
-    # the pre-grasp planned on the overhead's target; the low camera at the lift planned on the wrist's, the block where
-    # the jaws hold it, and again with the jaws lifted open, the block left on the chain; and the overhead at the place.
-    # Each with the block's true pose, to score it.
+    # the pre-grasp planned on the overhead's target; the low camera at the lift planned on the wrist's, the wrist
+    # rolled square, the block where the jaws hold it, and again with the jaws lifted open, the block left on the
+    # chain; and the overhead at the place. Each with the block's true pose, to score it.
     twin, solver, base, g, p0 = kit
     r = S.fresh(c)
     eyes = Eyes(r)
@@ -360,7 +384,7 @@ def staged(c, kit) -> dict:
                 if a["seen"]:
                     # the jaw where the study's grasp has it on the block, not the closed tick its servo is told:
                     # staged there, it would close through the block and over its tag
-                    lift = {**dict(A.plan(r, twin, solver, base, a["target"], g, p0)["moves"])["lift"],
+                    lift = {**dict(A.plan(r, twin, solver, base, a["target"], g, p0)["moves"])["square"],
                             6: p0["study"][6]}
                     hold = eyes.body(lift) @ eyes.held
                     S.stage(r, twin, lift, hold)
@@ -436,9 +460,9 @@ def cycle(c, kit, blk, grip=True) -> dict:
     # One cycle in physics on fresh state, every target from vision: the block at rest at blk, a frame in the cell in
     # mm, and the arm home. The overhead finds the block and the arm goes over it, jaws open; the wrist camera's target
     # replaces the block's pose for the grasp, which closes on it (grip) or comes up with the jaws still open, leaving
-    # it on the chain; the low camera checks the grasp at the lift. A held block is carried across, set down and the
-    # arm goes home; the overhead checks the place, and again with the block set down OUT times place_mm along the
-    # chain from the place point. The block's true pose only scores it.
+    # it on the chain; the low camera checks the grasp at the lift, the wrist rolled square. A held block is carried
+    # across, set down and the arm goes home; the overhead checks the place, and again with the block set down OUT
+    # times place_mm along the chain from the place point. The block's true pose only scores it.
     twin, solver, base, g, p0 = kit
     r = S.fresh(c)
     S.stage(r, twin, p0["rest"], blk)
@@ -458,11 +482,12 @@ def cycle(c, kit, blk, grip=True) -> dict:
         moves = [(n, t) for n, t in q["moves"] if n != "pre-grasp"]
         if not grip:
             wide = A.opened(twin)
-            moves = [("grasp", dict(moves)["grasp"]), ("lift", {**dict(moves)["lift"], 6: wide})]
+            moves = [("grasp", dict(moves)["grasp"])] + [(n, {**dict(moves)[n], 6: wide})
+                                                          for n in ("lift", "square")]
         for name, ticks in moves:
             if not A.move(r, line, twin, name, ticks, watch, q["jaw"].get(name) if grip else None)["settled"]:
                 out["unsettled"].append(name)
-            if name == "lift":
+            if name == "square":
                 out["lift"] = grasped(eyes, next_frame(eyes, line, "low"), A.measured(r, twin, eyes.js), target)
                 if not out["lift"]["held"]:
                     break
