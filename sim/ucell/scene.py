@@ -44,6 +44,7 @@ HOLD_S = 0.05  # how long the block rides each surface, from rest, before the ho
 REST_S = 0.5  # after the line stops, how long the ride waits for the block to come to rest
 REST_MM_S = 0.01  # the block at rest: under a hundredth of a mm in a second
 LINK_MM = 0.001  # a drawn link against where the line's phase puts it: float rounding only
+HULL = 1.05  # a U part collides as its convex hull only if the hull adds no more than this to its volume
 
 
 def heading(v) -> float:
@@ -408,9 +409,149 @@ def seat(c, site, wrist) -> dict:
     return best
 
 
+def volume(tri) -> float:
+    return abs(float(np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum())) / 6.0
+
+
+def hull_ratio(mujoco, tri) -> float:
+    # the convex hull MuJoCo would collide for a part, by its own hull, against the part's volume
+    v, f = np.unique(tri.reshape(-1, 3), axis=0, return_inverse=True)
+    spec = mujoco.MjSpec()
+    spec.add_mesh(name="part", uservert=v.reshape(-1).tolist(), userface=f.reshape(-1).tolist())
+    spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname="part")
+    m = spec.compile()
+    g = m.mesh_graph[m.mesh_graphadr[0]:]
+    nv, nf = int(g[0]), int(g[1])
+    hull = m.mesh_vert[:m.mesh_vertnum[0]].astype(float)[g[2 + 3 * nv + 3 * nf:2 + 3 * nv + 6 * nf].reshape(-1, 3)]
+    return volume(hull) / volume(tri)
+
+
+def fill(tri, cell) -> np.ndarray:
+    # boxes, rows of lo and hi in the part's own frame, that fill a closed mesh: a ray along one axis up each column
+    # of a grid cell square, its crossings paired into runs, and a run alike in neighbouring columns merged into one
+    # box. Exact along the ray, good to half a cell across it; along the axis whose boxes come nearest the part's
+    # volume. A wall the rays run along is drawn whole cells thick, a cell too thick or too thin where its faces fall
+    # off the grid: the side plates' 3 mm walls came out 10% over and, their mirror, 10% under along the fewest-box
+    # axis. Across a wall its faces are exact
+    pts = tri.reshape(-1, 3)
+    lo, hi = pts.min(axis=0), pts.max(axis=0)
+    best = None
+    for ax in range(3):
+        a, b = (k for k in range(3) if k != ax)
+        # the column centres stand off every vertex, so no ray runs along an edge
+        xs = np.arange(lo[a] + cell / 2, hi[a], cell) + cell * 1e-3 * math.sqrt(2)
+        ys = np.arange(lo[b] + cell / 2, hi[b], cell) + cell * 1e-3 * math.sqrt(3)
+        p, e1, e2 = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+        det = e1[:, a] * e2[:, b] - e1[:, b] * e2[:, a]
+        span = (np.abs(det) > 1e-12, tri[:, :, a].min(axis=1), tri[:, :, a].max(axis=1))
+        runs = {}
+        for i, x in enumerate(xs):
+            k = span[0] & (span[1] <= x) & (span[2] >= x)
+            if not k.any():
+                continue
+            o, f1, f2, d = p[k], e1[k], e2[k], det[k]
+            dx, dy = x - o[:, a], ys[:, None] - o[None, :, b]
+            s = (dx * f2[:, b] - dy * f2[:, a]) / d
+            t = (dy * f1[:, a] - dx * f1[:, b]) / d
+            hit = (s >= 0) & (t >= 0) & (s + t <= 1)
+            z = o[:, ax] + s * f1[:, ax] + t * f2[:, ax]
+            for j in np.nonzero(hit.any(axis=1))[0]:
+                zs = np.sort(z[j, hit[j]])
+                if len(zs) % 2:
+                    raise SystemExit(f"a ray through a part crosses its surface {len(zs)} times: the mesh is not closed")
+                for z0, z1 in zs.reshape(-1, 2):
+                    runs.setdefault((round(float(z0), 6), round(float(z1), 6)), set()).add((i, int(j)))
+        out = []
+        for (z0, z1), left in runs.items():
+            for i, j in sorted(left):
+                if (i, j) not in left:
+                    continue
+                k = j
+                while (i, k + 1) in left:
+                    k += 1
+                n = i
+                while all((n + 1, y) in left for y in range(j, k + 1)):
+                    n += 1
+                left -= {(x, y) for x in range(i, n + 1) for y in range(j, k + 1)}
+                box = np.zeros((2, 3))
+                box[:, a] = lo[a] + i * cell, min(hi[a], lo[a] + (n + 1) * cell)
+                box[:, b] = lo[b] + j * cell, min(hi[b], lo[b] + (k + 1) * cell)
+                box[:, ax] = z0, z1
+                out.append(box)
+        miss = abs(sum(float(np.prod(z - a)) for a, z in out) / volume(tri) - 1.0)
+        if best is None or miss < best[0]:
+            best = (miss, out)
+    return np.array(best[1])
+
+
+def collide(spec, mujoco, u, w, swept) -> list:
+    # The U's parts the arm can reach: those within the study's NEAR_REACH_MM (its search round the jaws at the grasp)
+    # of the arm's hulls anywhere along its path, by their bounds, so a few more than need be. They collide with the
+    # arm and the block, never with the carrying surfaces or each other: each as its convex hull where that is within
+    # HULL of its volume, else as boxes on a grid as coarse as its distance from the path allows. No box strays further
+    # from its part than the grid's half diagonal, held to half that distance, so a box never meets the path the part
+    # misses; what the grid leaves out of a part is the part's own, no nearer the path than it. The finest grid is the
+    # study's NEAR_MM
+    from cad.ke50.u_cell import NEAR_MM, NEAR_REACH_MM
+    from sim.bench_scene import GROUP_HIDDEN
+
+    lo, hi = swept
+    hulls, fills, out = {}, {}, []
+    # by name from the spec's own list: once the spec has compiled, MuJoCo 3.11's spec.geom(name) can hand back
+    # another geom
+    drawn = {g.name: g for g in spec.geoms}
+    for n, i in enumerate(u["insts"]):
+        if i["role"] == "chain":
+            continue
+        box = np.array(list(itertools.product(*zip(i["lo"], i["hi"]))), float)
+        box = box @ w[:3, :3].T + w[:3, 3]
+        a, z = box.min(axis=0), box.max(axis=0)
+        d = float(np.linalg.norm(np.maximum(0.0, np.maximum(a - hi, lo - z)), axis=1).min())
+        if d >= NEAR_REACH_MM:
+            continue
+        if i["part"] not in hulls:
+            hulls[i["part"]] = hull_ratio(mujoco, U.tris(u["k63"], i["part"]))
+        cell = NEAR_MM * 2 ** max(0, math.floor(math.log2(max(d / math.sqrt(2), NEAR_MM) / NEAR_MM)))
+        ratio, t = hulls[i["part"]], w @ i["t"]
+        if ratio <= HULL:
+            g = drawn[f"u_{n}"]
+            g.contype, g.conaffinity = 1, 0
+            out.append({"n": n, "part": i["part"], "mm": d, "hull": ratio, "cell": None, "boxes": 0, "fill": None})
+            continue
+        if (i["part"], cell) not in fills:
+            tri = U.tris(u["k63"], i["part"])
+            fills[i["part"], cell] = (fill(tri, cell), volume(tri))
+        boxes, vol = fills[i["part"], cell]
+        for k, (a, z) in enumerate(boxes):
+            spec.worldbody.add_geom(name=f"u_{n}_{k}", type=mujoco.mjtGeom.mjGEOM_BOX, size=(z - a) / 2000.0,
+                                    **pose(mujoco, t @ U.shift(*((a + z) / 2))), contype=1, conaffinity=0,
+                                    group=GROUP_HIDDEN)
+        out.append({"n": n, "part": i["part"], "mm": d, "hull": ratio, "cell": cell, "boxes": len(boxes),
+                    "fill": float(np.prod(boxes[:, 1] - boxes[:, 0], axis=1).sum()) / vol})
+    return out
+
+
+def jaw_pads(spec, mujoco, p, group) -> None:
+    # In this scene only, the jaws meet the block by their pads, boxes fit to each jaw's own face where it meets the
+    # block (see arm.grasp), and not by their hulls: the hull of the fixed jaw's mesh spans the wrist and stands
+    # 6 mm into a block the jaw itself clears. The hulls still meet everything else. The block is type 2, the pads
+    # take only type 2, and the jaws' hulls are type 4, which the block does not take
+    # by name from the spec's own lists, as collide finds its parts
+    next(g for g in spec.geoms if g.name == "block").contype = 2
+    bodies = {b.name: b for b in spec.bodies}
+    for body, pad in p["pads"].items():
+        b = bodies["arm_" + body]
+        for g in b.geoms:
+            if g.meshname == pad["mesh"] and g.contype:
+                g.contype = 4
+        b.add_geom(name=f"pad_{body}", type=mujoco.mjtGeom.mjGEOM_BOX, size=pad["half"] / 1000.0,
+                   **pose(mujoco, pad["t"]), contype=0, conaffinity=2, density=0.0, group=group)
+
+
 def build() -> dict:
     import mujoco
     from sim.bench_scene import GROUP_FIXTURE, GROUP_HIDDEN, rest_data
+    from sim.ucell import arm
 
     layout = json.loads(U.LAYOUT.read_text(encoding="utf-8"))
     cfg = layout["cell"]
@@ -421,6 +562,13 @@ def build() -> dict:
     doc, solid = mount(spec, mujoco, w, GROUP_FIXTURE, U.COLOURS["printed"])
     blk = block(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["printed"])
     cams = cameras(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["metal"])
+    # the arm's path is planned on the scene as drawn; then the jaws get their pads and the U's parts within reach of
+    # the path collide
+    model = spec.compile()
+    drawn = {"mj": mujoco, "model": model, "data": held(model, rest_data(model)), "cfg": cfg, "s": s, "u": u, "w": w}
+    plan = arm.plan(drawn)
+    walls = collide(spec, mujoco, u, w, arm.sweep(drawn, plan))
+    jaw_pads(spec, mujoco, plan, GROUP_HIDDEN)
     model = spec.compile()
     for d in drives:
         j = model.joint(d["name"]).id
@@ -428,7 +576,7 @@ def build() -> dict:
     links = [(int(model.body_mocapid[model.body(n).id]), st) for n, st in links]
     return {"mj": mujoco, "model": model, "data": held(model, rest_data(model)), "cfg": cfg, "s": s, "cell": cell,
             "u": u, "w": w, "placement": doc, "solid": solid, "surfaces": names, "drives": drives, "links": links,
-            "block": blk, "cameras": cams}
+            "block": blk, "cameras": cams, "walls": walls, "plan": plan}
 
 
 def servos(model) -> list:
@@ -513,6 +661,23 @@ def place_point(u, s) -> np.ndarray:
         [-t[1], t[0]])
 
 
+def aim(c, solver, base, q, face, seed=None, off=None) -> dict:
+    # the twin's ticks for the gripper plumb over a block centred at q, a point in the cell frame in mm at the grip
+    # site's height: the moving jaw closes square to one of the block's faces, face being any of them, whichever puts
+    # the jaws across the reach, and the grip site sits off mm from the block's centre toward the fixed jaw, by
+    # default on the face the jaw closes toward
+    off = c["cfg"]["block_mm"] / 2 if off is None else off
+    cr = base[:3, :3].T @ (q - base[:3, 3]) - solver.rig._origin * 1000.0
+    chain = heading(base[:3, :3].T @ face)
+    yaw = chain + 90.0 * round((heading(cr) + 90.0 - chain) / 90.0)
+    a = math.radians(yaw)
+    sol = solver.solve((cr[0] + off * math.cos(a), cr[1] + off * math.sin(a), cr[2]), seed_ticks=seed,
+                       plumb_yaw_deg=yaw)
+    if not sol.reachable:
+        raise SystemExit(f"the solver cannot reach the block at {q[2]:.1f} mm: residual {sol.residual_mm:.2f} mm")
+    return dict(sol.ticks)
+
+
 def cycle(c) -> dict:
     # the cycle's poses from sim/ik.py's Solver at the study's numbers: the gripper plumb at its grasp yaw, the
     # grip site at the study's grip and lift heights over the block at the pick and at the place
@@ -525,7 +690,6 @@ def cycle(c) -> dict:
     b, h = c["cfg"]["block_mm"], s["heights"]
     mujoco.mj_forward(model, data)
     base = frame_of(data, model.body("arm_" + BASE_BODY).id)
-    org = solver.rig._origin * 1000.0
     t = np.asarray(u["travel"], float)
     pick, along = U.at(u["segs"], s["stop"]["pick_mm"])
     place = place_point(u, s)
@@ -536,15 +700,7 @@ def cycle(c) -> dict:
     def solve(xy, tdir, z, seed=None):
         q = (w @ np.r_[xy, u["floor"], 1.0])[:3]
         q[2] = z
-        cr = base[:3, :3].T @ (q - base[:3, 3]) - org
-        chain = heading(base[:3, :3].T @ (w[:3, :3] @ np.r_[tdir, 0.0]))
-        yaw = chain + 90.0 * round((heading(cr) + 90.0 - chain) / 90.0)
-        a = math.radians(yaw)
-        sol = solver.solve((cr[0] + b / 2 * math.cos(a), cr[1] + b / 2 * math.sin(a), cr[2]), seed_ticks=seed,
-                           plumb_yaw_deg=yaw)
-        if not sol.reachable:
-            raise SystemExit(f"the solver cannot reach the block at {z:.1f} mm: residual {sol.residual_mm:.2f} mm")
-        return dict(sol.ticks)
+        return aim(c, solver, base, q, w[:3, :3] @ np.r_[tdir, 0.0], seed)
 
     shut, wide = h["grasp_j6_tick"], twin.cals[6].frame.open_tick
     grip = solve(pick, t, h["grip_site_mm"])
@@ -1059,7 +1215,9 @@ def moving(c) -> list:
 
 
 def selftest() -> int:
+    t0 = time.perf_counter()
     c = build()
+    c["built_s"] = time.perf_counter() - t0
     off, ang = arm_base(c)
     r = settle(c)
     blk = c["block"]
@@ -1104,7 +1262,21 @@ def selftest() -> int:
                        f"{dict(m['hidden']) or 'nowhere'} of its {m['tag_px']} px",
                        m["inside"] and m["px_cell"] >= floor and m["decoded"] and not m["hidden"]))
     checks += moving(c)
+    from sim.ucell import arm
+
+    checks += arm.checks(c)
     print(f"mount pieces that collide: {', '.join(c['solid'])}; the rest are drawn only")
+    from cad.ke50.u_cell import NEAR_REACH_MM
+
+    kinds = Counter((wl["part"], wl["hull"], wl["cell"], wl["boxes"], wl["fill"]) for wl in c["walls"])
+    print(f"U parts that collide, those within the study's {NEAR_REACH_MM:g} mm of the arm's hulls along the path "
+          f"({len(c['walls'])} of {sum(1 for i in c['u']['insts'] if i['role'] != 'chain')}, nearest "
+          f"{min(wl['mm'] for wl in c['walls']):.1f} mm; hull is the convex hull's volume over the part's; boxes "
+          f"fill it on a grid as coarse as its distance allows): " + "; ".join(
+              f"{part} x{n}: " + (f"its hull, {r:.2f}" if not k else f"hull {r:.2f}, {k} boxes on {g:g} mm filling "
+                                                                      f"{f:.3f}")
+              for (part, r, g, k, f), n in sorted(kinds.items(), key=lambda x: str(x))) + "; the rest are drawn only; "
+          f"the build took {c['built_s']:.1f} s")
     for text, ok in checks:
         print(f"{'PASS' if ok else 'FAIL'}  {text}")
     return 0 if all(ok for _, ok in checks) else 1
