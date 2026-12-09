@@ -1,0 +1,245 @@
+{
+ "_what": "Where each printed piece of the arm mount sits, written by cad/ke50/build_mount.py. Regenerated on every run; never edit it by hand. Written last: each piece's mesh_sha256 is that of its STL as written, and the sim refuses a piece whose file does not match.",
+ "frame": "KE-0063's kit frame in mm: the one cad/ke50/u_desk.py's compose() places the U in and u_cell.py measures m1, the pick and the place in. Each matrix takes a piece's STL (mm, print pose) into it. The sim places a piece with desk_transform(study, u) @ matrix, position / 1000 and mesh scale 0.001, as u_desk.bench_scene places the kit's own parts.",
+ "desk_z": -178.0664,
+ "arm_base": [
+  [
+   0.17241,
+   0.985025,
+   0.0,
+   237.430362
+  ],
+  [
+   -0.985025,
+   0.17241,
+   0.0,
+   -12.31315
+  ],
+  [
+   0.0,
+   0.0,
+   1.0,
+   105.733551
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "_arm_base": "The SO-101 base body's pose on the top block, base frame to kit frame, mm.",
+ "pieces": {
+  "tower": {
+   "files": [
+    "tower.stl",
+    "tower.step",
+    "tower.FCStd"
+   ],
+   "mesh_sha256": "d3273278c10f54fce812a169c8bc970130ca44b29c5d1024dd296c3e6b25f804",
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      350.425063
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -145.673522
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      -178.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "top_block": {
+   "files": [
+    "top_block.stl",
+    "top_block.step",
+    "top_block.FCStd"
+   ],
+   "mesh_sha256": "96adc8c946ef84fa5ecdf36225061a73e7208eace7c03e793e637140e16bec7d",
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      298.104836
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -83.238234
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      71.933551
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "long_bar": {
+   "files": [
+    "long_bar.stl",
+    "long_bar.step",
+    "long_bar.FCStd"
+   ],
+   "mesh_sha256": "fcfd6ec05714ec222ad95f83c4c127bd3ab19c9fad081474dfad6ab8d53562d2",
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      0.0,
+      -1.0,
+      0.0,
+      568.228407
+     ],
+     [
+      -1.0,
+      -0.0,
+      0.0,
+      -37.499934
+     ],
+     [
+      0.0,
+      0.0,
+      -1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "short_bar": {
+   "files": [
+    "short_bar.stl",
+    "short_bar.step",
+    "short_bar.FCStd"
+   ],
+   "mesh_sha256": "6e83f52de25b4646cb4c4bc80d8ad2941767b4941a8304591b85381bdace18b3",
+   "count": 1,
+   "kit_from_stl": [
+    [
+     [
+      0.0,
+      -1.0,
+      0.0,
+      119.58819
+     ],
+     [
+      -1.0,
+      -0.0,
+      0.0,
+      -37.499934
+     ],
+     [
+      0.0,
+      0.0,
+      -1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  "joining_plate": {
+   "files": [
+    "joining_plate.stl",
+    "joining_plate.step",
+    "joining_plate.FCStd"
+   ],
+   "mesh_sha256": "5a7d98720c14326a59452ea2cbf87a674b69c8e020c012884f684247f5aa4ac8",
+   "count": 2,
+   "kit_from_stl": [
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      370.425062
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -75.192388
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    [
+     [
+      -0.0,
+      -1.0,
+      0.0,
+      139.58819
+     ],
+     [
+      1.0,
+      -0.0,
+      0.0,
+      -75.192388
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      -168.066449
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  }
+ }
+}

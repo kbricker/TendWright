@@ -2,26 +2,122 @@
   "_what": "Kyle's U from the KE 50 kit, composed by cad/ke50/u_desk.py: idler, straight, 90 deg bend KE-0012, straight, a second KE-0012 turning the same way, straight KE-0009 (plus any drive_beams), drive. Every joint transform comes from a kit STEP model where that joint is assembled; nothing here places a module.",
   "reference": "KE-0063",
   "straights": {
-    "_note": "KE-0008 beams per straight. The drive straight is KE-0009, which only the drive can precede, plus drive_beams. The middle straight needs at least one beam, and the idler straight is beams or one KE-0009 (idler_insertions): no assembled joint puts a bend or the idler onto a bend.",
+    "_note": "KE-0008 beams per straight. The drive straight is KE-0009, which only the drive can precede, plus drive_beams. The middle and idler straights are each beams or one KE-0009 (middle_insertions, idler_insertions): no assembled joint puts a bend or the idler onto a bend.",
     "drive_beams": 0,
-    "middle_beams": 1,
+    "middle_beams": 0,
+    "middle_insertions": 1,
     "idler_beams": 0,
     "idler_insertions": 1,
-    "symmetry_note": "Kyle asked for a symmetric U (2026-12-06), so a second KE-0009 replaces the idler leg's beam and both legs match. The designer allows chain installation pieces anywhere between idler and drive, with at least 100 mm of straight between a bend and anything else (base-kit page). KE-0001 joins the idler to KE-0009. No model joins a KE-0009 to a bend's entry, so that joint is KE-0063's beam-to-bend one: KE-0008 and KE-0009 are each the same from either end, and both take the idler at the same place."
+    "symmetry_note": "Kyle asked for a symmetric U (2026-12-06), so a second KE-0009 replaces the idler leg's beam and both legs match. The designer allows chain installation pieces anywhere between idler and drive, with at least 100 mm of straight between a bend and anything else (base-kit page). KE-0001 joins the idler to KE-0009. No model joins a KE-0009 to a bend's entry, so that joint is KE-0063's beam-to-bend one: KE-0008 and KE-0009 are each the same from either end, and both take the idler at the same place.",
+    "middle_note": "Plan 1480 (2026-12-08): a third KE-0009 replaces the middle KE-0008 beam, so the legs come 150 mm closer and the arm, standing midway between them, can reach both chain tops with the gripper plumb. It joins bend 1's entry as the idler leg's KE-0009 joins bend 2's, and bend 2 follows it as KE-0063's bend follows its own KE-0009."
   },
   "chain": {
-    "pitch_mm": 20.0,
-    "pick_before_drive_mm": 20.0
-  },
-  "desk_pose": {
-    "_what": "Arm m1 sits on the U's centre line, midway between the legs, m1_along_mm out from the drive axle toward the U's mouth. yaw_deg is the bench heading of the top run as it reaches the drive, so 0 puts the base square to the back wall.",
-    "_why": "Along the arm's own heading (170.1159 deg, so -9.88 here) the U fits the desk but comes 58.6 mm from the low camera, inside its 60 mm keep-out. -9.6 deg is the nearest heading that clears it, and only with m1 about 60.5 mm out from the drive axle.",
-    "yaw_deg": -9.6,
-    "m1_along_mm": 60.5
+    "pitch_mm": 20.0
   },
   "clearance": {
-    "_note": "The arm clamp is not modelled anywhere, so it is covered by a keep-out around the m1 axis: the base footprint (74 mm) plus room for a clamp.",
-    "arm_keepout_mm": 150.0,
     "camera_keepout_mm": 60.0
+  },
+  "cell": {
+    "_what": "Stated inputs to cad/ke50/u_cell.py, plan 1480's reach study, and to the cell scene sim/ucell/scene.py, which also reads block and overview. Everything else the study uses is read at run time from the kit, the arm model, calibration.json, cameras.json, bom.json and the conveyor firmware.",
+    "block_mm": 25.0,
+    "block": {
+      "_what": "The cell scene's block: a block_mm cube printed in this bom.json material at bom.json's print settings, which give its mass, with a tag36h11 sticker on its top face.",
+      "material": "PETG",
+      "tag_id": 19,
+      "_tag_id_why": "No other tag uses it: IDs 0-7 are the 40 mm bench sheet (docs/bench-apriltags.html), 8-15 the 20 mm sheet (docs/bench-apriltags-20mm.html), and 16-18 the arm's tags (docs/arm-apriltags-25mm.html). 19 is the first free ID.",
+      "tag_mm": 20.0,
+      "_tag_mm_why": "docs/tag-sensing.md: a 20 mm tag (its black square) is the working size, a 25 mm sticker with one cell of quiet zone each side, so it covers the block's top face.",
+      "sticker_mm": 0.1,
+      "_sticker_why": "A paper label's thickness. Drawn only: the sticker has no collision and no mass.",
+    "jaw_margin_mm": 5.0,
+    "jaw_friction": 0.3,
+    "_jaw_friction_why": "Plan 1480: the jaws' pads on the block, printed plastic on printed PETG, dry: the low end of handbook values for plastic on plastic, so the grasp is checked where it is weakest. MuJoCo's default, 1.0, would flatter it.",
+    "_jaw_margin_why": "Plan 1480: the fixed jaw comes down this far off the block's near face, room for error in the block's pose; the vision must show its error is smaller. Closing pushes the block this far along the chain to the fixed jaw.",
+    "place_mm": 5.0,
+    "place_deg": 5.0,
+    "_place_why": "Plan 1480: a block set down counts as placed within place_mm of the place point and place_deg of upright."
+    },
+    "overview": {
+      "_what": "The cell scene's overview still and its viewer's opening camera: a free camera aimed at the middle of the U's footprint, its azimuth taken from the top run's bench heading.",
+      "azimuth_from_top_run_deg": 215.0,
+      "elevation_deg": -38.0,
+      "distance_m": 1.5
+    },
+    "cameras": {
+      "_what": "The U cell's cameras, used only by the cell scene (sim/ucell/scene.py) and by u_desk build's camera keep-out; cell.json's bench and low stay as they are for the old bench. A fixed camera is an eye, an aim and an image-up direction in the cell frame: mm, origin on the desk under m1, +x the top run's travel at the pick, +y from m1 toward the pick, +z up. It hangs from a boom off a post of section_mm square extrusion standing on the desk at post_mm. The wrist camera has no post: it rides the arm's wrist roll body on the SO-ARM100 hex-nut mount, which places it. Every camera is the ELP-USBFHD01M-L36, so each takes sim/bench_scene.py's documented ELP field-of-view placeholder and the resolution of the cameras.json entry named in registry. body_mm is the board and lens box drawn at the eye.",
+      "floor_px_per_cell": 4.0,
+      "_floor_why": "docs/tag-sensing.md section 2: 4.0 px/cell is the demonstrated detection floor for tag36h11, measured on the tag's black square (its side in px over 8 cells).",
+      "bench": {
+        "_why": "Overhead, near nadir over the U's mouth: it sees the block at the stop trigger, in the zone and at the place with the arm at home, both legs across the image's long side. Held by a boom over the place leg and the arm from a post on the desk outside the U on the place side.",
+        "eye_mm": [0.0, 0.0, 650.0],
+        "aim_mm": [0.0, 0.0, 231.0],
+        "up": [1.0, 0.0, 0.0],
+        "post_mm": [0.0, -400.0],
+        "section_mm": 20.0,
+        "body_mm": [38.0, 38.0, 25.0],
+        "registry": "bench"
+      },
+      "low": {
+        "_why": "A side view of the block held at the lift, from outside the pick leg, in the jaws' plane once the wrist has rolled the block square to the chain (sim/ucell/arm.py, the square move), so it looks along the jaws' faces rather than through them. 32 deg down and 150 mm from the lifted tag, 154 mm over the chain top: steeper reads more px/cell, and past about 35 deg the gripper body hides part of the tag, so it sits 3 deg short of that for the arm's slop in physics. At the 9 squared lifts it reads 10.8 to 12.1 px/cell, none of the tag hidden. Its body, boom and post are solids the arm collides with, so validate's per-step contact check covers every move; the scene selftest prints its clearance from the arm and the block at the cycle's poses, 30.4 mm in the run of 2026-12-08. It serves the grasp check only: the place is the overhead camera's to judge (plan 1480's VERIFY). Clamped to the front of a post on the desk, 71 mm outside the U.",
+        "eye_mm": [-5.0, 352.0, 360.0],
+        "aim_mm": [-5.0, 225.0, 281.0],
+        "up": [0.0, 0.0, 1.0],
+        "post_mm": [-5.0, 395.0],
+        "section_mm": 20.0,
+        "body_mm": [38.0, 38.0, 25.0],
+        "registry": "low",
+        "detect_fps": 4.7,
+        "_detect_why": "Tag reads a second, the rate the cell's vision (sim/ucell/vision.py) renders this camera at in sim time. It sees the lifted tag foreshortened, 32 deg down, and quad_decimate 2.0 destroys a foreshortened tag: from the old site, 20 deg down, at 1.0 low read 120 of 120 frames, at 4.7 fps against 8.8 at 1080p (docs/bench-tasks-2026-07-31.md B). The bench camera's rate is the study's line.detect_fps."
+      },
+      "wrist": {
+        "_why": "On 717.4's hex-nut wrist mount, placed from its geometry (sim/ucell/scene.py seat): its face flat on the wrist roll follower's, its two screw holes on the follower's two, its pin in the follower's counterbore, and the camera on the axis of its four module holes, looking out of the plate toward the jaws. The module sits on the plate's front face, beside the mount's arm. The mount is drawn for a 32 mm module on a 27 mm square of M2 holes: the arm's root meets the plate 16.0 mm from their centre. The ELP's board is 38 mm square, so centred on those holes it runs into the arm by about 3 mm and does not fit the mount as drawn; the pose is the mount's all the same. body_mm here is that board, 38 x 38 x 2 mm, and its lens 19.05 mm proud of it, both Kyle-measured (cad/camera-mount/generate_mounts.py): the board flat on the plate, the eye at the lens.",
+        "mount_step": "sim/assets/so101_wrist_cam/SO-ARM101_camera_wrist_mount.step",
+        "mount_stl": "sim/assets/so101_wrist_cam/SO-ARM101_camera_wrist_mount.stl",
+        "_mount_source": "TheRobotStudio/SO-ARM100 commit 3357c8be4c7932fd1cd207c9001e95e1b95245e9, Optional/SO101_Wrist_Cam_Hex-Nut_Mount_32x32_UVC_Module/stl/SO-ARM101_camera_wrist_mount.step and .stl, unchanged; Apache-2.0, its LICENSE beside them.",
+        "follower": {
+          "_why": "What on the wrist roll follower the mount mates with, where each opens on the follower's outer face, and the way into it, in mm in the frame of the vendored mesh wrist_roll_follower_so101_v1 (the mesh is in metres): the two 3.2 mm screw holes with the hex-nut recesses behind them, and the 4 mm counterbore of a servo screw, 5.8 mm deep, that the mount's 3.4 mm pin enters. Read from the same repo's STEP/SO101/Follower_Specific/Wrist_Roll_Follower_SO101.step, whose frame is the mesh's, and checked on the mesh.",
+          "screw_holes_mm": [[-5.0, -24.218, 24.35], [3.1, -24.218, 24.35]],
+          "pin_hole_mm": [-8.8, -24.218, 14.1],
+          "pin_hole_r_mm": 2.0,
+          "into": [0.0, 1.0, 0.0]
+        },
+        "body_mm": [38.0, 38.0, 21.05],
+        "registry": "bench",
+        "detect_fps": 8.8,
+        "_detect_why": "Tag reads a second, the rate the cell's vision (sim/ucell/vision.py) renders this camera at in sim time: it looks down the jaws onto the block's top tag within about 14 deg of square, as the bench camera looks at a flat tag, so it reads at quad_decimate 2.0 at the bench's measured 8.8 fps on 1080p frames (docs/bench-tasks-2026-07-31.md B)."
+      }
+    },
+    "offsets": {
+      "_why": "How far the validator moves and turns the block at random (plan 1480).",
+      "along_mm": 5.0,
+      "across_mm": 5.0,
+      "yaw_deg": 20.0
+    },
+    "line": {
+      "speed_mm_s": 40.0,
+      "_speed_why": "Half the stop zone, speed x detection period x (1 + missed frames) / 2, has to fit inside the along-chain offset the grasp is checked at. The study prints the speed cap that sets and stops if this speed is over it. 40 mm/s is a round speed under the cap; the motor's top speed would make the zone alone wider than the grasp allows.",
+      "ramp_mm_s2": 200.0,
+      "_ramp_why": "Assumed, not measured: the firmware's stop lets the motors coast and nobody has timed the U's coast-down. A worm gearmotor stops sooner than this, and it is far below what slides a block on the links. It only moves the trigger point, not the zone's length, so time the coast-down before trusting the trigger.",
+      "camera": "bench",
+      "detect_fps": 8.8,
+      "_detect_why": "Tag detection on the bench camera's 1080p frames at quad_decimate 2.0 runs at 8.8 fps (docs/bench-tasks-2026-07-31.md). That rate, not the camera's own frame rate, sets how often the line's position is known.",
+      "capture_frames": 1,
+      "missed_frames": 1,
+      "_frames_why": "A frame takes one camera frame period to reach the detector. One detection may miss the tag, so the zone allows for the next one.",
+      "face_clear_mm": 30.0,
+      "_face_why": "Plan 1480: once stopped, the block's downstream face stays this far short of where the chain turns down around the drive sprocket."
+    },
+    "grip": {
+      "tip_clear_mm": 5.0,
+      "_why": "The jaw tips stay this far above the chain's link tops at the grasp, room for the links' play and the arm's repeatability."
+    },
+    "lift": {
+      "clear_mm": 30.0,
+      "_why": "Plan 1480: the block's bottom clears the highest part of the U under the swing by this much."
+    },
+    "desk": {
+      "edge_clear_mm": 10.0,
+      "_why": "Every part of the U stays this far in from a table edge, so it is not set down exactly on the edge."
+    }
   }
 }

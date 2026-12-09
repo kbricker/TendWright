@@ -896,7 +896,7 @@ def _add_reach_zone(spec, scene: Scene, tiles) -> None:
 
 def build_spec(scene: Scene, shadows: bool = False,
                cameras: 'tuple[Camera, ...]' = (),
-               arm: 'tuple[float, float, float] | None' = None,
+               arm: 'tuple[float, ...] | None' = None,
                reach_zone: tuple = ()):
     """MuJoCo spec of the measured bench, in the DATUM frame.
 
@@ -1303,8 +1303,12 @@ def build_spec(scene: Scene, shadows: bool = False,
     # The ARM itself, attached from the vendored Menagerie model the twin
     # already uses - one source for the arm's geometry, so the picture and
     # the collision gate can never disagree about its shape.
+    #
+    # `arm` is (x, y, yaw) for an arm clamped to the table top, or
+    # (x, y, yaw, rise) for one standing on a mount: rise is how far above
+    # the table top its base sits, in bench units like x and y (plan 1480).
     if arm is not None:
-        ax_, ay_, ayaw = arm
+        ax_, ay_, ayaw, rise = arm if len(arm) == 4 else (*arm, 0.0)
         from sim.twin import MODEL_XML
         try:
             child = mujoco.MjSpec.from_file(str(MODEL_XML))
@@ -1343,7 +1347,7 @@ def build_spec(scene: Scene, shadows: bool = False,
                       math.sin(math.radians(heading)))
             frame = spec.worldbody.add_frame(
                 pos=[ax_ * m - (ox * ca - oy * sa),
-                     ay_ * m - (ox * sa + oy * ca), 0.0],
+                     ay_ * m - (ox * sa + oy * ca), rise * m],
                 euler=[0.0, 0.0, heading])
             spec.attach(child, prefix="arm_", frame=frame)
 
@@ -1418,7 +1422,7 @@ def build_spec(scene: Scene, shadows: bool = False,
 
 def build_model(scene: Scene, shadows: bool = False,
                 cameras: 'tuple[Camera, ...]' = (),
-                arm: 'tuple[float, float, float] | None' = None,
+                arm: 'tuple[float, ...] | None' = None,
                 reach_zone: tuple = ()):
     """Compile the cell. Pair with `rest_data` to get an MjData posed at
     the arm's rest pose.
@@ -1623,7 +1627,7 @@ def store_view(path: Path, view_pose: dict) -> None:
 def render(scene: Scene, out_dir: Path, width: int = 1280,
            height: int = 860,
            cameras: 'tuple[Camera, ...]' = (),
-           arm: 'tuple[float, float, float] | None' = None
+           arm: 'tuple[float, ...] | None' = None
            ) -> list[Path]:
     """Render the bench from a few angles. Returns the files written."""
     import mujoco
@@ -2064,6 +2068,55 @@ def _selftest_arm_pose_matches_twin(cell: 'Cell') -> None:
           f"across the exercise routine)")
 
 
+# A mount height (plan 1480) must be pure lift. Omitted, it must build the
+# model every caller got before it existed, i.e. the same model as asking
+# for no rise; given, it must move every arm body straight up by exactly
+# that much and nothing else in the cell at all. Bodies are paired by
+# index: both models come from the same build, so only positions differ.
+def _selftest_arm_mount_height(cell: 'Cell') -> None:
+    import mujoco
+    import numpy as np
+
+    from sim.twin import BASE_BODY
+
+    if cell.arm_pose is None:
+        print("arm mount height: skipped (no arm placed)")
+        return
+    args = (cell.bench, cell.shadows, cell.cameras)
+    flat = build_spec(*args, cell.arm_pose).to_xml()
+    assert flat == build_spec(*args, (*cell.arm_pose, 0.0)).to_xml(), (
+        "an omitted mount height builds a different cell than a zero one "
+        "- every existing caller's model just changed")
+
+    rise = 3.0
+    low = build_model(*args, cell.arm_pose)
+    high = build_model(*args, (*cell.arm_pose, rise))
+    dl, dh = rest_data(low), rest_data(high)
+    mujoco.mj_forward(low, dl)
+    mujoco.mj_forward(high, dh)
+    assert low.nbody == high.nbody, (low.nbody, high.nbody)
+    up = np.array([0.0, 0.0, rise * cell.bench.to_m])
+    base = mujoco.mj_name2id(low, mujoco.mjtObj.mjOBJ_BODY, f"arm_{BASE_BODY}")
+    assert base >= 0, f"cell model has no body arm_{BASE_BODY}"
+    worst, lifted = 0.0, 0
+    for b in range(1, low.nbody):
+        name = mujoco.mj_id2name(low, mujoco.mjtObj.mjOBJ_BODY, b) or ""
+        arm = name.startswith("arm_")
+        lifted += arm
+        d = float(np.abs(dh.xpos[b] - dl.xpos[b] - (up if arm else 0.0)).max())
+        turn = float(np.abs(dh.xmat[b] - dl.xmat[b]).max())
+        worst = max(worst, d)
+        assert d < 1e-12 and turn < 1e-12, (
+            f"body {name or b} moved {(dh.xpos[b] - dl.xpos[b]) * 1000} mm "
+            f"for a {rise:g} {cell.bench.units} rise - a mount must lift "
+            f"the arm straight up and leave the cell alone")
+    assert lifted, "no arm_ bodies in the cell - nothing was tested"
+    print(f"arm mount height OK (omitted = zero rise, identical XML; a "
+          f"{rise:g} {cell.bench.units} rise lifts all {lifted} arm bodies "
+          f"{up[2] * 1000:.1f} mm, base z {dl.xpos[base][2] * 1000:.3f} -> "
+          f"{dh.xpos[base][2] * 1000:.3f} mm, worst error {worst:.1e} m)")
+
+
 def animate_clip(cell: 'Cell', clip_path: Path, hz: float = 60.0,
                  reach_zone: tuple = ()) -> int:
     """Play a clip FILE in the viewer, at the pace the arm would run it.
@@ -2299,6 +2352,7 @@ def main() -> int:
         _selftest_arm_base_square(cell)
         _selftest_arm_faces_its_yaw(cell)
         _selftest_arm_pose_matches_twin(cell)
+        _selftest_arm_mount_height(cell)
         return 0
     if "--exercise" in sys.argv:
         return animate_exercise(cell)
