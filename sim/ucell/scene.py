@@ -1,3 +1,4 @@
+import hashlib
 import itertools
 import json
 import math
@@ -136,11 +137,17 @@ def chain(spec, mujoco, u, w, group, rgba) -> list:
     return [(b.name, s) for b, s in links.values()]
 
 
-def mount(spec, mujoco, w, group, rgba) -> tuple:
-    doc = json.loads(PLACEMENT.read_text(encoding="utf-8"))
+def mount(spec, mujoco, w, group, rgba, doc) -> tuple:
+    # doc is placement.json as read; a piece whose STL is not the one build_mount.py wrote beside it is refused
     missing = sorted(set(COLLIDE) - set(doc["pieces"]))
     if missing:
         raise SystemExit(f"placement.json has no {missing}")
+    for name, piece in doc["pieces"].items():
+        stl = next(f for f in piece["files"] if f.endswith(".stl"))
+        got = hashlib.sha256((MOUNT / stl).read_bytes()).hexdigest()
+        if got != piece.get("mesh_sha256"):
+            raise SystemExit(f"mount piece {name}: {stl} is not the mesh placement.json records (sha256 {got}, "
+                             f"recorded {piece.get('mesh_sha256')}): rebuild the mount with cad/ke50/build_mount.py")
     solid = []
     for name, piece in doc["pieces"].items():
         mats = piece["kit_from_stl"]
@@ -248,6 +255,9 @@ def cameras(spec, mujoco, cfg, s, u, w, group, rgba) -> dict:
         if np.linalg.norm(eye[:2] - post[:2]) > half:
             geoms.append(bar(spec.worldbody, mujoco, f"cell_{n}_boom", np.r_[post[:2], level], np.r_[eye[:2], level],
                              half, group, rgba))
+        # a fixed rig is a solid the arm collides with, as the U's mount is: its body, post and boom
+        for g in geoms:
+            spec.geom(g).contype = spec.geom(g).conaffinity = 1
         out[n] = {"cfg": c, "geoms": geoms, "res": reg[c["registry"]], "rides": None}
     # the wrist camera rides the wrist roll body on its mount; the grasp frame (sim/ik.py) reports where it lands
     solver = Solver(Twin())
@@ -513,14 +523,20 @@ def collide(spec, mujoco, u, w, swept) -> list:
             hulls[i["part"]] = hull_ratio(mujoco, U.tris(u["k63"], i["part"]))
         cell = NEAR_MM * 2 ** max(0, math.floor(math.log2(max(d / math.sqrt(2), NEAR_MM) / NEAR_MM)))
         ratio, t = hulls[i["part"]], w @ i["t"]
-        if ratio <= HULL:
+        while ratio > HULL:
+            if (i["part"], cell) not in fills:
+                tri = U.tris(u["k63"], i["part"])
+                fills[i["part"], cell] = (fill(tri, cell), volume(tri))
+            if len(fills[i["part"], cell][0]) or cell <= NEAR_MM:
+                break
+            # a part narrower than half the grid's cell has no column for a ray to run up: the grid halves for it
+            cell /= 2
+        if ratio <= HULL or not len(fills[i["part"], cell][0]):
+            # within HULL of its volume, or too small for the finest grid to fill: its convex hull
             g = drawn[f"u_{n}"]
             g.contype, g.conaffinity = 1, 0
             out.append({"n": n, "part": i["part"], "mm": d, "hull": ratio, "cell": None, "boxes": 0, "fill": None})
             continue
-        if (i["part"], cell) not in fills:
-            tri = U.tris(u["k63"], i["part"])
-            fills[i["part"], cell] = (fill(tri, cell), volume(tri))
         boxes, vol = fills[i["part"], cell]
         for k, (a, z) in enumerate(boxes):
             spec.worldbody.add_geom(name=f"u_{n}_{k}", type=mujoco.mjtGeom.mjGEOM_BOX, size=(z - a) / 2000.0,
@@ -558,13 +574,17 @@ def build() -> dict:
     from sim.bench_scene import GROUP_FIXTURE, GROUP_HIDDEN, rest_data
     from sim.ucell import arm
 
+    from cad.ke50.u_cell import line_speed
+
     layout = json.loads(U.LAYOUT.read_text(encoding="utf-8"))
     cfg = layout["cell"]
     u = U.compose(layout)
     s, cell, w, spec, _ = U.bench_scene(u, chain=False)
+    line_speed(cfg["line"], s["stop"]["motor_top_mm_s"])
     names, drives = surfaces(spec, mujoco, u, w, GROUP_HIDDEN)
     links = chain(spec, mujoco, u, w, GROUP_FIXTURE, U.COLOURS["chain"])
-    doc, solid = mount(spec, mujoco, w, GROUP_FIXTURE, U.COLOURS["printed"])
+    doc, solid = mount(spec, mujoco, w, GROUP_FIXTURE, U.COLOURS["printed"],
+                       json.loads(PLACEMENT.read_text(encoding="utf-8")))
     blk = block(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["printed"])
     cams = cameras(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["metal"])
     # the arm's path is planned on the scene as drawn, for the block at the pick and at the validator's corners; then
@@ -1259,6 +1279,51 @@ def selftest() -> int:
             d, at, lo, hi = jaw(c, cam)
             checks.append((f"camera {n}'s body and mount clear the moving jaw by {d:.1f} mm through its travel, "
                            f"{lo:.0f} to {hi:.0f} deg, closest at {at:.0f} deg", d > 0))
+    # each fixed rig's body, post and boom, where the scene stands it, met by each of the arm's moving hulls: the
+    # hull's body carried along their nearest points until they overlap by a millimetre, as a move meets a rig a step
+    # at a time (set centre on centre, MuJoCo's narrowphase reports no contact). MuJoCo's own collision finds them
+    # touching, so the validator's per-step contact check covers the rigs
+    mujoco, model = c["mj"], c["model"]
+    d = mujoco.MjData(model)
+    d.qpos[:], d.mocap_pos[:], d.mocap_quat[:] = c["data"].qpos, c["data"].mocap_pos, c["data"].mocap_quat
+    hulls = [h for h in range(model.ngeom) if model.body(model.geom_bodyid[h]).name.startswith("arm_")
+             and model.geom_contype[h] and model.body_weldid[model.geom_bodyid[h]]]
+    rigs = [model.geom(g).id for cam in c["cameras"].values() if not cam["rides"] for g in cam["geoms"]]
+    hit, gap, ft = 0, math.inf, np.zeros(6)
+    for h in hulls:
+        b = model.geom_bodyid[h]
+        keep = model.body_pos[b].copy()
+        try:
+            for g in rigs:
+                model.body_pos[b] = keep
+                mujoco.mj_kinematics(model, d)
+                apart = mujoco.mj_geomDistance(model, d, g, h, 10.0, ft)
+                gap = min(gap, apart)
+                if apart > 0:
+                    model.body_pos[b] = keep + (d.xmat[model.body_parentid[b]].reshape(3, 3).T
+                                                @ (ft[:3] - ft[3:]) * (1.0 + 1e-3 / apart))
+                mujoco.mj_kinematics(model, d)
+                mujoco.mj_collision(model, d)
+                pairs = set(zip(d.contact.geom1[:d.ncon].tolist(), d.contact.geom2[:d.ncon].tolist()))
+                hit += (g, h) in pairs or (h, g) in pairs
+        finally:
+            model.body_pos[b] = keep
+    checks.append((f"the fixed camera rigs are solids: each of their {len(rigs)} bodies, posts and booms, met 1 mm "
+                   f"deep by each of the arm's {len(hulls)} moving hulls, touches it: {hit} of "
+                   f"{len(rigs) * len(hulls)}; at rest the nearest is {gap * 1000.0:.0f} mm from the arm",
+                   len(rigs) > 0 and hit == len(rigs) * len(hulls) and gap > 0))
+    # placement.json made wrong in memory, one piece's mesh hash at a time: the mount refuses that piece, by name
+    doc = json.loads(PLACEMENT.read_text(encoding="utf-8"))
+    refused = []
+    for name in doc["pieces"]:
+        bad = json.loads(json.dumps(doc))
+        bad["pieces"][name]["mesh_sha256"] = "0" * 64
+        try:
+            mount(mujoco.MjSpec(), mujoco, c["w"], 0, U.COLOURS["printed"], bad)
+        except SystemExit as e:
+            refused += [name] if f"mount piece {name}:" in str(e) else []
+    checks.append((f"mount: a piece whose mesh does not match placement.json's hash is refused by name, "
+                   f"{len(refused)} of {len(doc['pieces'])}: {', '.join(refused)}", refused == list(doc["pieces"])))
     floor = c["cfg"]["cameras"]["floor_px_per_cell"]
     for cam, moment, m in moments(c, cyc):
         checks.append((f"{cam} at {moment}: {m['px_cell']:.1f} px/cell (floor {floor:g}), "

@@ -68,6 +68,11 @@ class Cell(StateMachine):
         # the line's stop: the firmware's tick and the coast down its ramp, then two frames that agree, one missed
         self.rest_s = (st["firmware_s"] + self.v / cfg["line"]["ramp_mm_s2"] + (2 + self.missed) / self.fps["bench"]
                        + self.took["bench"])
+        # RUN's tolerance past the line's time to carry the block to the stop and its ramp up: the first sighting's
+        # delay in hand and the start's to the line, and the block off the line's speed by as much as the study's ride
+        # allows, half the stop zone at speed
+        self.ramp, self.due = cfg["line"]["ramp_mm_s2"], math.inf
+        self.late = self.took["bench"] + st["firmware_s"] + st["zone_mm"] / 2 / self.v
         self.js = A.joints(r)
         self.watched, self.pending, self.orders = set(), [], []
         self.log, self.why, self.rest, self.target, self.plan = [], None, None, None, None
@@ -163,13 +168,16 @@ class Cell(StateMachine):
         # taken from the newest sighting carried forward at the commanded speed (vision.stop). Out of the overhead's
         # view, or with it blinded, that sighting only ages, so the stop still falls due before the block reaches the
         # zone, and then on a sighting too old for the stop to stand on: the cell faults there instead, which stops the
-        # line as the stop would have.
+        # line as the stop would have. Past RUN's deadline, from the first sighting, the line has not carried the block
+        # to the stop, a chain jammed or a motor stalled, and the cell faults.
         d = self.look("bench", lambda f: V.track(self.eyes, f), "start")
         if not d["seen"]:
             return self.fault(f"the overhead does not see the block to start the line ({1 + self.missed} frames)")
         if (out := self.past(d)) is not None:
             return out
-        newest = d
+        newest = first = d
+        trig = V.trigger(self.r)
+        self.due = first["t"] + (first["station"] - trig) / self.v + self.v / self.ramp + self.late
         self.watch("bench")
         self.tell(self.v)
         while True:
@@ -188,6 +196,11 @@ class Cell(StateMachine):
                 self.tell(0.0)
                 self.decisions.append(("stop", newest))
                 return "stop", f"the block {s['ahead']:.1f} mm from the drive end by its sighting {age:.2f} s ago"
+            if self.now() > self.due:
+                return self.fault(f"the block is not at the stop by RUN's deadline, {self.due - first['t']:.2f} s from "
+                                  f"its first sighting: {first['station'] - trig:.1f} mm at {self.v:g} mm/s, "
+                                  f"{self.v / self.ramp:.2f} s of ramp and {self.late:.2f} s late; last seen at "
+                                  f"{newest['station']:.1f} mm")
 
     def do_STOP(self) -> tuple:
         # the block at rest in the zone: two frames in a row that read it in the zone within a pixel of each other
@@ -307,6 +320,13 @@ class Blind(V.Eyes):
         return f
 
 
+class Jammed(S.Line):
+    # the chain jammed: told to run, the line never moves
+    def command(self, mm_s) -> None:
+        super().command(mm_s)
+        self.target = 0.0
+
+
 class Deaf(S.Line):
     # the line's first stop command lost on its way to the motor
     lost = False
@@ -334,7 +354,7 @@ def trial(c, kit, at, seed, eyes=None, line=None, poke=None, until=None) -> dict
     finally:
         e.close()
     st = V.station(r, V.truth(r))
-    return {"cell": cell, "r": r, "eyes": e, "station": st, "margin": st - c["cfg"]["block_mm"] / 2,
+    return {"cell": cell, "r": r, "eyes": e, "station": st, "margin": st - c["s"]["stop"]["block_half_mm"],
             "sim_s": cell.now(), "wall_s": time.perf_counter() - t0, "speed": cell.line.speed}
 
 
@@ -532,6 +552,22 @@ def checks(c) -> list:
         out.append((f"cell: the overhead blinded {what} ({where}): {x['cell'].state} ({x['cell'].why}); the line "
                     f"{'stopped' if x['speed'] == 0.0 else 'STILL RUNNING'} with the block {x['margin']:.1f} mm short "
                     f"of the end of the U", x["cell"].state == "FAULT" and x["speed"] == 0.0 and x["margin"] > 0))
+    x = trial(c, kit, near, V.SEED + 2, line=Jammed)
+    jammed, at = x["cell"], next((t for t, _, s in x["cell"].log if s == "FAULT"), math.inf)
+    out.append((f"cell: the chain jammed as the line starts: {jammed.state} ({jammed.why}) at {at:.3f} s, its deadline "
+                f"{jammed.due:.3f} s", jammed.state == "FAULT" and (jammed.why or "").startswith("RUN")
+                and "deadline" in jammed.why and at <= jammed.due + c["model"].opt.timestep))
+    from cad.ke50.u_cell import line_speed
+
+    top, refused = st["motor_top_mm_s"], []
+    for bad in (0.0, -v, math.nextafter(top, math.inf)):
+        try:
+            line_speed({**cfg["line"], "speed_mm_s": bad}, top)
+        except SystemExit:
+            refused.append(bad)
+    out.append((f"layout: a line speed of 0, below it or over the motor's top speed ({top:.2f} mm/s) is refused as "
+                f"the layout loads, {len(refused)} of 3; its own {v:g} mm/s loads",
+                len(refused) == 3 and line_speed(cfg["line"], top) == v))
     x = trial(c, kit, near, V.SEED + 2, line=Deaf)
     out.append((f"cell: the line's first stop lost: {x['cell'].state} ({x['cell'].why}); the block came to rest "
                 f"{x['margin']:.1f} mm short of the end of the U",

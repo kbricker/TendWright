@@ -216,9 +216,21 @@ def read_inputs(layout, u):
             "firmware_hz": int(rate), "firmware_period_s": (1000 // int(rate)) / 1000.0, "rails": rails}
 
 
+def line_speed(ln, top):
+    # the layout's line speed, refused unless above 0 and at most the motor's top speed: never clamped
+    v = ln["speed_mm_s"]
+    if not 0.0 < v <= top:
+        raise SystemExit(f"the layout's line speed, {v} mm/s, is not above 0 and at most the motor's top speed, "
+                         f"{top:.2f} mm/s")
+    return v
+
+
 def stop_zone(cfg, inp, u):
     ln, b = cfg["line"], cfg["block_mm"]
-    v, a = ln["speed_mm_s"], ln["ramp_mm_s2"]
+    v, a = line_speed(ln, inp["top_mm_s"]), ln["ramp_mm_s2"]
+    # along the chain the block reaches out to its corners: its half-length at the largest yaw the cell accepts
+    psi = math.radians(cfg["offsets"]["yaw_deg"])
+    half = b / 2 * (math.cos(psi) + math.sin(psi))
     t_det = 1.0 / ln["detect_fps"]
     t_cap = ln["capture_frames"] / inp["camera_fps"]
     delay = t_cap + t_det + inp["firmware_period_s"]
@@ -228,15 +240,15 @@ def stop_zone(cfg, inp, u):
         raise SystemExit(f"line speed {v} mm/s is over the {cap:.1f} mm/s at which the stop zone outgrows "
                          f"the grasp's along-chain offset")
     stop = v * delay + v * v / (2 * a)
-    pick = ln["face_clear_mm"] + b / 2 + zone / 2
+    pick = ln["face_clear_mm"] + half + zone / 2
     trig = pick + zone / 2 + stop
     straight = U.seg_len(u["segs"][0])
     return {"speed_mm_s": v, "speed_cap_mm_s": cap, "motor_top_mm_s": inp["top_mm_s"],
             "capture_s": t_cap, "detect_s": t_det, "firmware_s": inp["firmware_period_s"], "delay_s": delay,
             "coast_mm": v * v / (2 * a), "stop_mm": stop, "zone_mm": zone,
             "pick_mm": pick, "zone_from_mm": pick - zone / 2, "zone_to_mm": pick + zone / 2, "trigger_mm": trig,
-            "overrun_face_mm": pick - zone / 2 - b / 2, "straight_mm": straight,
-            "on_straight": pick - zone / 2 - b / 2 >= ln["face_clear_mm"] - 1e-9 and trig + b / 2 <= straight}
+            "block_half_mm": half, "overrun_face_mm": pick - zone / 2 - half, "straight_mm": straight,
+            "on_straight": pick - zone / 2 - half >= ln["face_clear_mm"] - 1e-9 and trig + half <= straight}
 
 
 def arm_model():
@@ -663,6 +675,9 @@ def main() -> int:
     print(f"  zone {zone['zone_mm']:.2f} mm long; pick {zone['pick_mm']:.2f} mm before the turn-down, trigger "
           f"{zone['trigger_mm']:.2f}, overrun limit {zone['zone_from_mm']:.2f} (face {zone['overrun_face_mm']:.1f} mm "
           f"short)", flush=True)
+    print(f"  the block at the zone's edge, turned {cfg['offsets']['yaw_deg']:g} deg, reaches "
+          f"{zone['block_half_mm']:.2f} mm along the chain and clears the turn-down by "
+          f"{zone['overrun_face_mm']:.2f} mm (face_clear_mm {cfg['line']['face_clear_mm']:g})", flush=True)
     print(f"heading: j1 mid-travel toward the {side}: {why}", flush=True)
     print(f"heights above the desk: chain top {chain_top:.1f}, grip site {z_grip:.1f} (tips {d_tip:.1f} below it), "
           f"swing top {path_top:.1f}, lift site {z_lift:.1f}; jaws open {gap6:.1f} mm at j6 {tick6}", flush=True)
@@ -740,7 +755,8 @@ def main() -> int:
           f"({desk['x']:.3f}, {desk['y']:.3f}, {desk['arm_yaw_deg']:.2f}, {rise:.3f}) {desk['units']}; U top run "
           f"heads {desk['u_yaw_deg']:.2f} deg; {desk['inside_mm']:.1f} mm in from the nearest edge")
     print(f"legs: zone and trigger {'fit' if zone['on_straight'] else 'do NOT fit'} on the drive straight "
-          f"({zone['trigger_mm'] + b / 2:.0f} of {zone['straight_mm']:.0f} mm); bolt features under the base "
+          f"({zone['trigger_mm'] + zone['block_half_mm']:.0f} of {zone['straight_mm']:.0f} mm); bolt features under "
+          f"the base "
           f"({win[0]:.0f}..{win[1]:.0f} mm along): drive {bolts['drive']['in_window']}, idler "
           f"{bolts['idler']['in_window']}; length change "
           f"{'NOT needed' if zone['on_straight'] and cond2 else 'NEEDED'}")

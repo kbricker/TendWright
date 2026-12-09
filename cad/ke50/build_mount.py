@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import json
+import hashlib
 import math
 import traceback
 import xml.etree.ElementTree as ET
@@ -802,7 +803,8 @@ def main():
     second = U.shift(0.0, y_j2 - y_j1, 0.0)
     out = {
         "_what": "Where each printed piece of the arm mount sits, written by cad/ke50/build_mount.py. "
-                 "Regenerated on every run; never edit it by hand.",
+                 "Regenerated on every run; never edit it by hand. Written last: each piece's mesh_sha256 is "
+                 "that of its STL as written, and the sim refuses a piece whose file does not match.",
         "frame": "KE-0063's kit frame in mm: the one cad/ke50/u_desk.py's compose() places the U in and "
                  "u_cell.py measures m1, the pick and the place in. Each matrix takes a piece's STL (mm, print "
                  "pose) into it. The sim places a piece with desk_transform(study, u) @ matrix, position "
@@ -814,8 +816,11 @@ def main():
     }
     for name, mats in (("tower", [np.eye(4)]), ("top_block", [np.eye(4)]), ("long_bar", [np.eye(4)]),
                        ("short_bar", [np.eye(4)]), ("joining_plate", [np.eye(4), second])):
+        with open(os.path.join(OUT, name + ".stl"), "rb") as fh:
+            mesh_sha256 = hashlib.sha256(fh.read()).hexdigest()
         out["pieces"][name] = {
             "files": [name + ext for ext in (".stl", ".step", ".FCStd")],
+            "mesh_sha256": mesh_sha256,
             "count": len(mats),
             "kit_from_stl": [[[round(float(v), 6) for v in row] for row in K @ m @ np.linalg.inv(poses[name])]
                              for m in mats]}
