@@ -531,13 +531,17 @@ def collide(spec, mujoco, u, w, swept) -> list:
     return out
 
 
-def jaw_pads(spec, mujoco, p, group) -> None:
+def jaw_pads(spec, mujoco, p, group, mu) -> None:
     # In this scene only, the jaws meet the block by their pads, boxes fit to each jaw's own face where it meets the
     # block (see arm.grasp), and not by their hulls: the hull of the fixed jaw's mesh spans the wrist and stands
     # 6 mm into a block the jaw itself clears. The hulls still meet everything else. The block is type 2, the pads
-    # take only type 2, and the jaws' hulls are type 4, which the block does not take
+    # take only type 2, and the jaws' hulls are type 4, which the block does not take. The pads grip at the stated
+    # friction mu, theirs over the block's, the rest of the block's friction as it is, and their contact is as stiff
+    # as the surfaces': at the default's softness the squeeze sinks the pads up to 1.7 mm into the block, and the push
+    # runs 1.1 mm past the fixed jaw's margin
     # by name from the spec's own lists, as collide finds its parts
-    next(g for g in spec.geoms if g.name == "block").contype = 2
+    blk = next(g for g in spec.geoms if g.name == "block")
+    blk.contype = 2
     bodies = {b.name: b for b in spec.bodies}
     for body, pad in p["pads"].items():
         b = bodies["arm_" + body]
@@ -545,7 +549,8 @@ def jaw_pads(spec, mujoco, p, group) -> None:
             if g.meshname == pad["mesh"] and g.contype:
                 g.contype = 4
         b.add_geom(name=f"pad_{body}", type=mujoco.mjtGeom.mjGEOM_BOX, size=pad["half"] / 1000.0,
-                   **pose(mujoco, pad["t"]), contype=0, conaffinity=2, density=0.0, group=group)
+                   **pose(mujoco, pad["t"]), contype=0, conaffinity=2, density=0.0, group=group,
+                   friction=[mu, *list(blk.friction)[1:]], priority=1, solref=[2 * spec.option.timestep, 1.0])
 
 
 def build() -> dict:
@@ -562,13 +567,13 @@ def build() -> dict:
     doc, solid = mount(spec, mujoco, w, GROUP_FIXTURE, U.COLOURS["printed"])
     blk = block(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["printed"])
     cams = cameras(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["metal"])
-    # the arm's path is planned on the scene as drawn; then the jaws get their pads and the U's parts within reach of
-    # the path collide
+    # the arm's path is planned on the scene as drawn, for the block at the pick and at the validator's corners; then
+    # the jaws get their pads and the U's parts within reach of any of the paths collide
     model = spec.compile()
     drawn = {"mj": mujoco, "model": model, "data": held(model, rest_data(model)), "cfg": cfg, "s": s, "u": u, "w": w}
-    plan = arm.plan(drawn)
-    walls = collide(spec, mujoco, u, w, arm.sweep(drawn, plan))
-    jaw_pads(spec, mujoco, plan, GROUP_HIDDEN)
+    plans = arm.plans(drawn)
+    walls = collide(spec, mujoco, u, w, arm.sweep(drawn, plans))
+    jaw_pads(spec, mujoco, plans[0][2], GROUP_HIDDEN, cfg["block"]["jaw_friction"])
     model = spec.compile()
     for d in drives:
         j = model.joint(d["name"]).id
@@ -576,7 +581,7 @@ def build() -> dict:
     links = [(int(model.body_mocapid[model.body(n).id]), st) for n, st in links]
     return {"mj": mujoco, "model": model, "data": held(model, rest_data(model)), "cfg": cfg, "s": s, "cell": cell,
             "u": u, "w": w, "placement": doc, "solid": solid, "surfaces": names, "drives": drives, "links": links,
-            "block": blk, "cameras": cams, "walls": walls, "plan": plan}
+            "block": blk, "cameras": cams, "walls": walls, "plans": plans}
 
 
 def servos(model) -> list:
@@ -1269,7 +1274,8 @@ def selftest() -> int:
     from cad.ke50.u_cell import NEAR_REACH_MM
 
     kinds = Counter((wl["part"], wl["hull"], wl["cell"], wl["boxes"], wl["fill"]) for wl in c["walls"])
-    print(f"U parts that collide, those within the study's {NEAR_REACH_MM:g} mm of the arm's hulls along the path "
+    print(f"U parts that collide, those within the study's {NEAR_REACH_MM:g} mm of the arm's hulls along the paths "
+          f"for the block at the pick and its {len(c['plans']) - 1} corners "
           f"({len(c['walls'])} of {sum(1 for i in c['u']['insts'] if i['role'] != 'chain')}, nearest "
           f"{min(wl['mm'] for wl in c['walls']):.1f} mm; hull is the convex hull's volume over the part's; boxes "
           f"fill it on a grid as coarse as its distance allows): " + "; ".join(

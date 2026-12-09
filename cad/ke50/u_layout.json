@@ -28,7 +28,14 @@
       "tag_mm": 20.0,
       "_tag_mm_why": "docs/tag-sensing.md: a 20 mm tag (its black square) is the working size, a 25 mm sticker with one cell of quiet zone each side, so it covers the block's top face.",
       "sticker_mm": 0.1,
-      "_sticker_why": "A paper label's thickness. Drawn only: the sticker has no collision and no mass."
+      "_sticker_why": "A paper label's thickness. Drawn only: the sticker has no collision and no mass.",
+    "jaw_margin_mm": 5.0,
+    "jaw_friction": 0.3,
+    "_jaw_friction_why": "Plan 1480: the jaws' pads on the block, printed plastic on printed PETG, dry: the low end of handbook values for plastic on plastic, so the grasp is checked where it is weakest. MuJoCo's default, 1.0, would flatter it.",
+    "_jaw_margin_why": "Plan 1480: the fixed jaw comes down this far off the block's near face, room for error in the block's pose; the vision must show its error is smaller. Closing pushes the block this far along the chain to the fixed jaw.",
+    "place_mm": 5.0,
+    "place_deg": 5.0,
+    "_place_why": "Plan 1480: a block set down counts as placed within place_mm of the place point and place_deg of upright."
     },
     "overview": {
       "_what": "The cell scene's overview still and its viewer's opening camera: a free camera aimed at the middle of the U's footprint, its azimuth taken from the top run's bench heading.",
