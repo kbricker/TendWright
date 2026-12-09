@@ -444,7 +444,8 @@ def compose(layout: dict) -> dict:
     for n in range(n_links):
         f = loop_frame(s0 + n * spacing)
         for k, v in link_ref.items():
-            insts.append({"part": v["part"], "t": f @ rel[k], "role": "chain", "path": v["path"]})
+            insts.append({"part": v["part"], "t": f @ rel[k], "role": "chain", "path": v["path"], "link": n,
+                          "s": s0 + n * spacing, "rel": rel[k]})
 
     # a top-run link body in its loop frame: x along its travel, y across, z up from the pin axis
     link = corners(k63.parts[body["part"]]["bbox_local"]) @ rel["body"].T
@@ -459,7 +460,7 @@ def compose(layout: dict) -> dict:
             "motor_dev": motor_dev, "drive_xy": drive_xy, "travel": travel, "floor": floor,
             "link": {"lo": link[:, :3].min(axis=0), "hi": link[:, :3].max(axis=0)}, "segs": segs,
             "chain_top": chain_top, "loop": loop, "n_links": n_links, "spacing": spacing,
-            "l_xy": l_xy, "r_drive": r_drive, "r_idler": r_idler, "idler_off": idler_off,
+            "l_xy": l_xy, "r_drive": r_drive, "r_idler": r_idler, "idler_off": idler_off, "loop_frame": loop_frame,
             "sprocket_off": sprocket_off, "drive_dev": drive_dev, "stand_dev": stand_dev, "pivots": (piv_a, piv_b),
             "place": [(head(r), role) for r, _, role in place], "sides63": sides63,
             "owned": {k: v for k, v in owned.items()}, "battery_loose": battery_loose}
@@ -569,7 +570,7 @@ def fixed_cameras(cfg: dict, s: dict, u: dict, w: np.ndarray) -> dict:
             for n, c in cfg["cameras"].items() if isinstance(c, dict) and "post_mm" in c}
 
 
-def bench_scene(u: dict):
+def bench_scene(u: dict, chain: bool = True):
     import mujoco
     from sim.bench_scene import GROUP_FIXTURE, Camera, build_spec, load_cell
 
@@ -587,6 +588,8 @@ def bench_scene(u: dict):
     meshes = {}
     tris = 0
     for n, i in enumerate(u["insts"]):
+        if not chain and i["role"] == "chain":
+            continue
         part = k63.parts[i["part"]]
         if i["part"] not in meshes:
             mesh = spec.add_mesh()

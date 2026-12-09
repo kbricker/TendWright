@@ -30,9 +30,20 @@ MOVE_MM = 0.5
 TILT_DEG = 1.0
 BASE_MM = 0.1
 BASE_DEG = 0.05
-FRAME_S = 1 / 30  # the viewer's refresh while it shows the static scene
+FRAME_S = 1 / 30  # the viewer's refresh
 STEP_MM = 0.5  # the surface spacing the camera clearances are measured on: each is good to about this
 BLOCK = 256  # points the clearance takes at a time
+# The treadmill, cad/conveyor/sim_conveyor.py's technique, and its own checks. A contact from the block has to leave a
+# surface's commanded speed alone inside one step, or the friction is no longer the chain's: every surface carries
+# this much mass at the chain line, a slide's armature or a bend's hinge armature over its radius squared.
+ARMATURE_KG = 50.0
+DRIVE_ERR = 0.01  # a surface's speed at its middle, read back through its Jacobian, against the line's
+STILL_QVEL = 1e-5  # unloaded and stopped, one step leaves every surface this still
+HOLD = 0.01  # under the block, one step at speed changes no surface's speed by more than this share of it
+HOLD_S = 0.05  # how long the block rides each surface, from rest, before the hold is read
+REST_S = 0.5  # after the line stops, how long the ride waits for the block to come to rest
+REST_MM_S = 0.01  # the block at rest: under a hundredth of a mm in a second
+LINK_MM = 0.001  # a drawn link against where the line's phase puts it: float rounding only
 
 
 def heading(v) -> float:
@@ -45,43 +56,83 @@ def pose(mujoco, t) -> dict:
     return {"pos": t[:3, 3] / 1000.0, "quat": q}
 
 
-def surfaces(spec, mujoco, u, w, pitch, group) -> list:
-    # The top run's carrying surface, static for now. Each piece's body sits where its joint goes later: a
-    # straight's x axis along the way the chain carries on it, for a slide, and a bend's origin on its pivot, for a
-    # hinge. A bend is one convex piece per chain pitch, as rigid as the links that ride it.
+def surfaces(spec, mujoco, u, w, group) -> tuple:
+    # The top run's carrying surface, a treadmill: each piece on a joint that every step drives at the line's speed
+    # and puts back at rest, so it carries what rests on it by friction and never walks out from under it. A straight
+    # slides along the way the chain carries on it, its body's x; a bend turns on a hinge about its pivot. A bend is
+    # a square box, a corner on the pivot and two sides along the bend's ends: a quarter turn's whole sector out to
+    # the chain's outer edge, and nothing of the straights beside it. It also covers ground inside the chain's inner
+    # edge and past its outer edge at the corner, where the block can't reach. Box on box is MuJoCo's exact collision:
+    # a bend as mesh, as pieces side by side or as one hull, lost corners of the block's footprint between steps,
+    # sinking it up to 2.4 mm and jolting its speed up to 30%. The pieces touch what rests on them, never each other.
+    # The chain doesn't creep under what it carries, so neither may a surface: its contact is as stiff as the step
+    # allows, a time constant of two steps, and takes precedence over what rests on it (priority), whose own contacts
+    # elsewhere keep theirs. At MuJoCo's default 0.02 s the block trailed each change of the line's speed by 0.36 mm.
+    stiff = {"solref": [2 * spec.option.timestep, 1.0], "priority": 1}
     lo, hi = u["link"]["lo"], u["link"]["hi"]
     top, depth = u["chain_top"], hi[2] - lo[2]
-    names, count = [], Counter()
+    names, drives, count, start = [], [], Counter(), 0.0
     for seg in u["segs"]:
         kind = "straight" if seg[0] == "line" else "bend"
         count[kind] += 1
         name = f"surface_{kind}_{count[kind]}"
+        length = U.seg_len(seg)
+        mid, along = U.at(u["segs"], start + length / 2)
+        # the path runs from the drive; the top run carries toward it. The point is in metres in the world.
+        drive = {"name": name, "from_mm": start, "to_mm": start + length,
+                 "point": (w @ np.r_[mid, top, 1.0])[:3] / 1000.0, "carry": w[:3, :3] @ np.r_[-along, 0.0]}
+        start += length
         if kind == "straight":
-            p0, p1 = np.asarray(seg[1], float), np.asarray(seg[2], float)
-            length = float(np.linalg.norm(p1 - p0))
-            carry = (p0 - p1) / length  # the path runs from the drive; the top run carries toward it
-            mid = (p0 + p1) / 2
             body = spec.worldbody.add_body(name=name, **pose(mujoco, w @ U.shift(mid[0], mid[1], top)
-                                                             @ U.rot_z(heading(carry))))
+                                                             @ U.rot_z(heading(-along))))
+            body.add_joint(name=name, type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1.0, 0.0, 0.0], armature=ARMATURE_KG)
             body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_BOX,
                           size=[length / 2000.0, (hi[1] - lo[1]) / 2000.0, depth / 2000.0],
-                          pos=[0.0, (hi[1] + lo[1]) / 2000.0, -depth / 2000.0], group=group)
+                          pos=[0.0, (hi[1] + lo[1]) / 2000.0, -depth / 2000.0], contype=1, conaffinity=0, group=group,
+                          **stiff)
             names.append(name)
+            # qvel per mm/s of line speed, and mm of travel at the chain line per unit of qpos
+            drives.append({**drive, "gain": 0.001, "reach_mm": 1000.0})
             continue
         _, c, r, a0, a1 = seg
         # a link's left side, seen along the way it is carried, lies outward of the path where the path turns left
         sgn = math.copysign(1.0, a1 - a0)
-        r_in, r_out = sorted((r + sgn * lo[1], r + sgn * hi[1]))
-        pieces = max(1, math.ceil(r * abs(a1 - a0) / pitch))
+        r_out = max(r + sgn * lo[1], r + sgn * hi[1])
+        if not math.isclose(abs(a1 - a0), math.pi / 2):
+            raise SystemExit(f"{name} turns {math.degrees(abs(a1 - a0)):.1f} deg: its square carries a quarter turn")
+        m = (a0 + a1) / 2
         body = spec.worldbody.add_body(name=name, **pose(mujoco, w @ U.shift(c[0], c[1], top)))
-        for k in range(pieces):
-            arc = [a0 + (a1 - a0) * (k + j) / pieces for j in (0, 1)]
-            mesh = spec.add_mesh(name=f"{name}_{k + 1}")
-            mesh.uservert = [v / 1000.0 for a in arc for rad in (r_in, r_out) for z in (0.0, -depth)
-                             for v in (rad * math.cos(a), rad * math.sin(a), z)]
-            body.add_geom(name=mesh.name, type=mujoco.mjtGeom.mjGEOM_MESH, meshname=mesh.name, group=group)
-            names.append(mesh.name)
-    return names
+        body.add_joint(name=name, type=mujoco.mjtJoint.mjJNT_HINGE, axis=[0.0, 0.0, 1.0],
+                       armature=ARMATURE_KG * (r / 1000.0) ** 2)
+        body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_BOX, size=[r_out / 2000.0, r_out / 2000.0, depth / 2000.0],
+                      contype=1, conaffinity=0, group=group, **stiff,
+                      **pose(mujoco, U.shift(r_out / math.sqrt(2) * math.cos(m), r_out / math.sqrt(2) * math.sin(m),
+                                             -depth / 2) @ U.rot_z(math.degrees(m) - 45.0)))
+        names.append(name)
+        # the top run turns back the way the path came round the pivot; drive() checks the sign through the Jacobian
+        drives.append({**drive, "gain": -sgn / r, "reach_mm": r})
+    return names, drives
+
+
+def chain(spec, mujoco, u, w, group, rgba) -> list:
+    # the kit's chain links, top run and return, as u_desk.py's composer lays them, each on a mocap body of its own at
+    # its station round the loop, so draw() can move them with the line; drawn only
+    meshes, links = {}, {}
+    for i in u["insts"]:
+        if i["role"] != "chain":
+            continue
+        if i["part"] not in meshes:
+            mesh = spec.add_mesh(name=f"link_{len(meshes) + 1}", scale=[0.001] * 3,
+                                 file=str(U.kit() / "derived" / u["k63"].parts[i["part"]]["mesh"]))
+            meshes[i["part"]] = mesh.name
+        if i["link"] not in links:
+            links[i["link"]] = (spec.worldbody.add_body(name=f"chain_link_{i['link'] + 1}", mocap=True,
+                                                        **pose(mujoco, w @ u["loop_frame"](i["s"]))), i["s"])
+        body = links[i["link"]][0]
+        body.add_geom(name=f"{body.name}_{len(body.geoms) + 1}", type=mujoco.mjtGeom.mjGEOM_MESH,
+                      meshname=meshes[i["part"]], contype=0, conaffinity=0, group=group, rgba=rgba,
+                      **pose(mujoco, i["rel"]))
+    return [(b.name, s) for b, s in links.values()]
 
 
 def mount(spec, mujoco, w, group, rgba) -> tuple:
@@ -364,14 +415,76 @@ def build() -> dict:
     layout = json.loads(U.LAYOUT.read_text(encoding="utf-8"))
     cfg = layout["cell"]
     u = U.compose(layout)
-    s, cell, w, spec, _ = U.bench_scene(u)
-    names = surfaces(spec, mujoco, u, w, layout["chain"]["pitch_mm"], GROUP_HIDDEN)
+    s, cell, w, spec, _ = U.bench_scene(u, chain=False)
+    names, drives = surfaces(spec, mujoco, u, w, GROUP_HIDDEN)
+    links = chain(spec, mujoco, u, w, GROUP_FIXTURE, U.COLOURS["chain"])
     doc, solid = mount(spec, mujoco, w, GROUP_FIXTURE, U.COLOURS["printed"])
     blk = block(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["printed"])
     cams = cameras(spec, mujoco, cfg, s, u, w, GROUP_FIXTURE, U.COLOURS["metal"])
     model = spec.compile()
-    return {"mj": mujoco, "model": model, "data": rest_data(model), "cfg": cfg, "s": s, "cell": cell, "u": u,
-            "w": w, "placement": doc, "solid": solid, "surfaces": names, "block": blk, "cameras": cams}
+    for d in drives:
+        j = model.joint(d["name"]).id
+        d.update(qadr=int(model.jnt_qposadr[j]), dadr=int(model.jnt_dofadr[j]), body=int(model.jnt_bodyid[j]))
+    links = [(int(model.body_mocapid[model.body(n).id]), st) for n, st in links]
+    return {"mj": mujoco, "model": model, "data": held(model, rest_data(model)), "cfg": cfg, "s": s, "cell": cell,
+            "u": u, "w": w, "placement": doc, "solid": solid, "surfaces": names, "drives": drives, "links": links,
+            "block": blk, "cameras": cams}
+
+
+def servos(model) -> list:
+    return [model.jnt_qposadr[model.actuator_trnid[a, 0]] for a in range(model.nu)]
+
+
+def held(model, data):
+    # the arm's servos hold it where it stands: at build, the twin's calibrated rest, which rest_data poses and
+    # nothing in the U cell overrides
+    data.ctrl[:] = data.qpos[servos(model)]
+    return data
+
+
+class Line:
+    # The chain's commanded speed and its phase, the mm it has carried, for one run: built when the run starts and
+    # dropped when it ends. It ramps to the command at the stated rate. A command outside 0 to the motor's top
+    # speed is refused, never clamped.
+    def __init__(self, c):
+        self.top = c["s"]["stop"]["motor_top_mm_s"]
+        self.ramp = c["cfg"]["line"]["ramp_mm_s2"]
+        self.target = self.speed = self.phase = 0.0
+
+    def command(self, mm_s) -> None:
+        if not 0.0 <= mm_s <= self.top:
+            raise ValueError(f"a line speed of {mm_s} mm/s is outside 0 to the motor's top speed, {self.top:.2f} mm/s")
+        self.target = float(mm_s)
+
+    def step(self, dt) -> None:
+        dv, gap = self.ramp * dt, self.target - self.speed
+        self.speed = self.target if abs(gap) <= dv else self.speed + math.copysign(dv, gap)
+        self.phase += self.speed * dt
+
+
+def kick(c, mm_s) -> None:
+    # every surface back at rest, moving at this line speed: qpos never integrates, or a surface would walk out
+    # from under the block; qvel is what the contact solver reads as the surface's speed
+    data = c["data"]
+    for d in c["drives"]:
+        data.qpos[d["qadr"]] = 0.0
+        data.qvel[d["dadr"]] = d["gain"] * mm_s
+
+
+def step(c, line) -> None:
+    # the treadmill, then one physics step, in which MuJoCo's friction carries whatever rests on the surfaces
+    line.step(c["model"].opt.timestep)
+    kick(c, line.speed)
+    c["mj"].mj_step(c["model"], c["data"])
+
+
+def draw(c, phase) -> None:
+    # the chain's links where the line's phase has carried them round the loop
+    mujoco, data, u, w = c["mj"], c["data"], c["u"], c["w"]
+    for k, s in c["links"]:
+        t = w @ u["loop_frame"](s + phase)
+        data.mocap_pos[k] = t[:3, 3] / 1000.0
+        data.mocap_quat[k] = quat(mujoco, t[:3, :3])
 
 
 def stage(c, twin, ticks, blk) -> None:
@@ -393,6 +506,13 @@ def frame_of(data, b) -> np.ndarray:
     return t
 
 
+def place_point(u, s) -> np.ndarray:
+    # on the idler leg, straight across the U from the pick
+    t = np.asarray(u["travel"], float)
+    return U.at(u["segs"], s["stop"]["pick_mm"])[0] + U.cross2(t, u["segs"][-1][2] - u["drive_xy"]) * np.array(
+        [-t[1], t[0]])
+
+
 def cycle(c) -> dict:
     # the cycle's poses from sim/ik.py's Solver at the study's numbers: the gripper plumb at its grasp yaw, the
     # grip site at the study's grip and lift heights over the block at the pick and at the place
@@ -408,7 +528,7 @@ def cycle(c) -> dict:
     org = solver.rig._origin * 1000.0
     t = np.asarray(u["travel"], float)
     pick, along = U.at(u["segs"], s["stop"]["pick_mm"])
-    place = pick + U.cross2(t, u["segs"][-1][2] - u["drive_xy"]) * np.array([-t[1], t[0]])
+    place = place_point(u, s)
 
     def resting(xy, a, dz=0.0):
         return w @ U.shift(xy[0], xy[1], u["chain_top"] + b / 2 + dz) @ U.rot_z(heading(-a))
@@ -699,17 +819,18 @@ def settle(c) -> dict:
     owner = [model.body(model.geom_bodyid[g]).name for g in range(model.ngeom)]
     blk = model.geom("block").id
     under = {model.geom(n).id for n in c["surfaces"]}
-    joints = [model.jnt_qposadr[model.actuator_trnid[a, 0]] for a in range(model.nu)]
+    joints = servos(model)
     # home is the twin's calibrated rest, which rest_data poses: nothing in the U cell defines another
-    data.ctrl[:] = data.qpos[joints]
+    held(model, data)
     home = data.qpos[joints].copy()
+    line = Line(c)  # stopped: the treadmill holds every surface at rest
     adr = model.jnt_qposadr[model.joint("block").id]
     bid = model.body("block").id
     p0, z0 = data.qpos[adr:adr + 3].copy(), data.xmat[bid].reshape(3, 3)[:, 2].copy()
     hulls = sum(1 for g in range(model.ngeom) if owner[g].startswith("arm_") and model.geom_contype[g])
     out = {"move_mm": 0.0, "tilt_deg": 0.0, "sag_deg": 0.0, "on": 0, "other": Counter(), "hulls": hulls}
     for _ in range(round(SETTLE_S / model.opt.timestep)):
-        mujoco.mj_step(model, data)
+        step(c, line)
         out["move_mm"] = max(out["move_mm"], float(np.linalg.norm(data.qpos[adr:adr + 3] - p0)) * 1000.0)
         z = data.xmat[bid].reshape(3, 3)[:, 2]
         out["tilt_deg"] = max(out["tilt_deg"], math.degrees(math.acos(min(1.0, float(z @ z0)))))
@@ -720,6 +841,220 @@ def settle(c) -> dict:
             else:
                 out["other"][tuple(sorted((owner[g1], owner[g2])))] += 1
     out["arm"] = {k: v for k, v in out["other"].items() if any(n.startswith("arm_") for n in k)}
+    return out
+
+
+def fresh(c) -> dict:
+    # the scene with state of its own for one run, the arm held at home
+    from sim.bench_scene import rest_data
+
+    return {**c, "data": held(c["model"], rest_data(c["model"]))}
+
+
+def put(c, station, dz=0.0) -> None:
+    # the block still, square to the chain on its centre line at this path station, resting on it, or dz mm above
+    mujoco, model, data, u, w = c["mj"], c["model"], c["data"], c["u"], c["w"]
+    xy, along = U.at(u["segs"], station)
+    t = w @ U.shift(xy[0], xy[1], u["chain_top"] + c["cfg"]["block_mm"] / 2 + dz) @ U.rot_z(heading(-along))
+    j = model.joint("block").id
+    adr, dof = model.jnt_qposadr[j], model.jnt_dofadr[j]
+    data.qpos[adr:adr + 3] = t[:3, 3] / 1000.0
+    data.qpos[adr + 3:adr + 7] = quat(mujoco, t[:3, :3])
+    data.qvel[dof:dof + 6] = 0.0
+    mujoco.mj_forward(model, data)
+
+
+def locate(u, xy) -> tuple:
+    # the path station nearest xy, a point in the kit frame, and xy's offset from the path there, + to the left of
+    # the path's own direction
+    best, start = None, 0.0
+    for seg in u["segs"]:
+        length = U.seg_len(seg)
+        if seg[0] == "line":
+            d = (seg[2] - seg[1]) / length
+            k = min(length, max(0.0, float((xy - seg[1]) @ d)))
+            p = seg[1] + k * d
+        else:
+            _, o, r, a0, a1 = seg
+            sgn, span = math.copysign(1.0, a1 - a0), abs(a1 - a0)
+            a = (sgn * (math.atan2(xy[1] - o[1], xy[0] - o[0]) - a0)) % (2 * math.pi)
+            a = min(a, span) if a - span < 2 * math.pi - a else 0.0
+            k, a = r * a, a0 + sgn * a
+            p, d = o + r * np.array([math.cos(a), math.sin(a)]), sgn * np.array([-math.sin(a), math.cos(a)])
+        gap = float(np.linalg.norm(xy - p))
+        if best is None or gap < best[0]:
+            best = (gap, start + k, U.cross2(d, xy - p))
+        start += length
+    return best[1], best[2]
+
+
+def start(c) -> tuple:
+    # a ride's start: the block at rest on the chain, just past the place point by the validator's along-chain
+    # offset; and the line's phase that carries it from there to the pick plus the ramp's stopping distance, where
+    # the line is told to stop so the block comes to rest on the pick
+    u, s, cfg = c["u"], c["s"], c["cfg"]
+    v = cfg["line"]["speed_mm_s"]
+    at = locate(u, place_point(u, s))[0] - cfg["offsets"]["along_mm"]
+    put(c, at)
+    return at, at - s["stop"]["pick_mm"] - v * v / (2 * cfg["line"]["ramp_mm_s2"])
+
+
+def drive(c) -> dict:
+    # cad/conveyor/sim_conveyor.py's proof of its drive, each part on fresh state. At the line's speed, each surface's
+    # velocity at its middle, read back through its Jacobian, against the line's speed along the way the chain carries
+    # there. Stopped, with the block lifted clear, one step leaves every surface still. With the block set down still
+    # on each surface's middle and the line at speed for HOLD_S, one more step changes no surface's speed by HOLD.
+    mujoco, model = c["mj"], c["model"]
+    v = c["cfg"]["line"]["speed_mm_s"]
+    r = fresh(c)
+    data = r["data"]
+    kick(r, v)
+    mujoco.mj_kinematics(model, data)
+    mujoco.mj_comPos(model, data)
+    mujoco.mj_comVel(model, data)
+    jac, err = np.zeros((3, model.nv)), {}
+    for d in c["drives"]:
+        mujoco.mj_jac(model, data, jac, None, d["point"], d["body"])
+        err[d["name"]] = float(np.linalg.norm(jac @ data.qvel * 1000.0 - v * d["carry"])) / v
+    r = fresh(c)
+    put(r, c["s"]["stop"]["pick_mm"], 100.0)
+    kick(r, 0.0)
+    mujoco.mj_step(model, r["data"])
+    still = max(abs(float(r["data"].qvel[d["dadr"]])) for d in c["drives"])
+    hold = {}
+    for d in c["drives"]:
+        r = fresh(c)
+        put(r, (d["from_mm"] + d["to_mm"]) / 2)
+        for _ in range(round(HOLD_S / model.opt.timestep)):
+            kick(r, v)
+            mujoco.mj_step(model, r["data"])
+        kick(r, v)
+        mujoco.mj_step(model, r["data"])
+        hold[d["name"]] = max(abs(float(r["data"].qvel[e["dadr"]]) / (e["gain"] * v) - 1.0) for e in c["drives"])
+    return {"err": err, "still": still, "hold": hold}
+
+
+def ride(c) -> dict:
+    # A full ride on fresh state: from start(), the line at the study's speed until its phase says the block has
+    # reached the pick plus the ramp's stopping distance, then told to stop, and REST_S more once it has. The line is
+    # commanded from its own phase; the block's true pose only scores the ride, read after every step.
+    mujoco, model = c["mj"], c["model"]
+    r = fresh(c)
+    data, u, b, dt = r["data"], c["u"], c["cfg"]["block_mm"], model.opt.timestep
+    at, stop_at = start(r)
+    line = Line(c)
+    line.command(c["cfg"]["line"]["speed_mm_s"])
+    bid, dof = model.body("block").id, model.jnt_dofadr[model.joint("block").id]
+    to_kit = np.linalg.inv(c["w"])
+    rows, told, still = [], None, 0
+    while still < round(REST_S / dt):
+        if line.target and line.phase >= stop_at:
+            line.command(0.0)
+            told = len(rows)
+        step(r, line)
+        p = to_kit @ np.r_[data.xpos[bid] * 1000.0, 1.0]
+        st, off = locate(u, p[:2])
+        stray = max(abs(abs(float(data.qpos[d["qadr"]])) * d["reach_mm"] - line.speed * dt) for d in c["drives"])
+        rows.append((data.time, st, off, p[2] - u["chain_top"] - b / 2,
+                     math.degrees(math.acos(min(1.0, float(data.xmat[bid][8])))), line.speed, line.target, stray))
+        still += told is not None and line.speed == 0.0
+    return {"rows": rows, "told": told, "from": at, "phase": line.phase,
+            "rest_mm_s": float(np.linalg.norm(data.qvel[dof:dof + 3])) * 1000.0}
+
+
+def advance(c, phases) -> dict:
+    # Each link on the top run or the return, drawn at rest and then at each phase: it should have moved along the
+    # path by the phase, toward the drive on top and away from it on the return, and stayed on the path. A link that
+    # rounds the sprocket or the idler meanwhile isn't on the path, so it isn't counted.
+    mujoco, model, u = c["mj"], c["model"], c["u"]
+    r = fresh(c)
+    data, to_kit, loop, l_xy = r["data"], np.linalg.inv(c["w"]), u["loop"], u["l_xy"]
+    back = l_xy + math.pi * u["r_drive"]
+    bodies = [int(np.flatnonzero(model.body_mocapid == k)[0]) for k, _ in c["links"]]
+
+    def where():
+        mujoco.mj_kinematics(model, data)
+        return [locate(u, (to_kit @ np.r_[data.xpos[b] * 1000.0, 1.0])[:2]) for b in bodies]
+
+    draw(r, 0.0)
+    rest = where()
+    out = {"links": 0, "along_mm": 0.0, "off_mm": 0.0}
+    for ph in phases:
+        draw(r, ph)
+        for (k, s), (u0, _), (u1, off) in zip(c["links"], rest, where()):
+            s0 = s % loop
+            if s0 + ph < l_xy:
+                sign = -1.0
+            elif back <= s0 and s0 + ph < back + l_xy:
+                sign = 1.0
+            else:
+                continue
+            out["links"] += 1
+            out["along_mm"] = max(out["along_mm"], abs(u1 - u0 - sign * ph))
+            out["off_mm"] = max(out["off_mm"], abs(off))
+    return out
+
+
+def moving(c) -> list:
+    # the moving chain's checks: the treadmill's drive, a full ride and its stop, the line's refusals, the links
+    model = c["model"]
+    v, ramp, dt = c["cfg"]["line"]["speed_mm_s"], c["cfg"]["line"]["ramp_mm_s2"], model.opt.timestep
+    stop, b = c["s"]["stop"], c["cfg"]["block_mm"]
+    d = drive(c)
+    err, hold = max(d["err"].values()), max(d["hold"].values())
+    out = [(f"treadmill: at the line's {v:g} mm/s each surface's speed at its middle, read through its Jacobian, is "
+            f"off it by {err:.1e} (limit {DRIVE_ERR}); stopped and unloaded, one step leaves them at {d['still']:.1e} "
+            f"(limit {STILL_QVEL}); under the block, one step changes their speed by {hold:.1e} (limit {HOLD})",
+            err < DRIVE_ERR and d["still"] < STILL_QVEL and hold < HOLD)]
+    r = ride(c)
+    rows, h = r["rows"], b / math.sqrt(2)
+    # A block off the line's speed by this share over the whole ride, the line stopped by its own phase, still comes
+    # to rest inside the stop zone, half the zone's width from the pick. Each window has the line at speed and the
+    # block's footprint on one surface alone, half its diagonal clear of either end.
+    tol = stop["zone_mm"] / 2 / (r["from"] - stop["pick_mm"])
+    for e in c["drives"]:
+        win = [x for x in rows if x[5] == x[6] == v and e["from_mm"] + h <= x[1] <= e["to_mm"] - h]
+        span = win[0][1] - win[-1][1] if len(win) > 1 else 0.0
+        sp = span / (win[-1][0] - win[0][0]) if span else math.nan
+        out.append((f"ride, {e['name']}: over {span:.0f} mm the block's speed along the path is {sp:.4f} mm/s, "
+                    f"off the line's by {abs(sp - v) / v:.4%} (limit {tol:.2%}, half the stop zone over the ride)",
+                    abs(sp - v) / v <= tol))
+    # off the centre line by this, the block's footprint stays on the links at any yaw
+    lat = (c["u"]["link"]["hi"][1] - c["u"]["link"]["lo"][1] - b * math.sqrt(2)) / 2
+    off, dz = [x[2] for x in rows], [x[3] for x in rows]
+    tilt, stray, end = max(x[4] for x in rows), max(x[7] for x in rows), rows[-1][1]
+    out.append((f"ride: the block set {c['cfg']['offsets']['along_mm']:g} mm past the place point, at station "
+                f"{r['from']:.1f} mm, rides both bends to {end:.2f} mm (stop zone {stop['zone_from_mm']:.1f} to "
+                f"{stop['zone_to_mm']:.1f}); off the centre line {min(off):+.2f} to {max(off):+.2f} mm (limit "
+                f"{lat:.2f}, its footprint on the links at any yaw), height {min(dz):+.3f} to {max(dz):+.3f} mm "
+                f"(limit {MOVE_MM}), tilt up to {tilt:.3f} deg (limit {TILT_DEG}); each step the surfaces travel "
+                f"within {stray:.1e} mm of the line's (limit {HOLD * v * dt:.1e}, {HOLD} of a step at speed)",
+                stop["zone_from_mm"] <= end <= stop["zone_to_mm"] and max(map(abs, off)) <= lat
+                and max(map(abs, dz)) <= MOVE_MM and tilt < TILT_DEG and stray <= HOLD * v * dt))
+    # The friction carrying the block is a soft contact, the surfaces' (they take precedence): it closes a change of
+    # the line's speed at a rate of 2 over its time constant, so the block trails each change by up to the line's
+    # travel in half that constant, which for two steps is one step's. The study's zone has no margin past its exit.
+    tau = float(model.geom_solref[model.geom(c["surfaces"][0]).id][0])
+    coast, travel = v * v / (2 * ramp), rows[r["told"] - 1][1] - end
+    out.append((f"stop: told to stop at speed, the block travels {travel:.3f} mm against the ramp's {coast:.3f} "
+                f"(limit {v * tau / 2:.2f} mm either way, the line's travel in half the surfaces' {tau:g} s contact "
+                f"time constant) and comes to rest at {r['rest_mm_s']:.1e} mm/s (limit {REST_MM_S})",
+                abs(travel - coast) <= v * tau / 2 and r["rest_mm_s"] < REST_MM_S))
+    line = Line(c)
+    line.command(v)
+    over, refused = math.nextafter(line.top, math.inf), 0
+    for bad in (-v, over):
+        try:
+            line.command(bad)
+        except ValueError:
+            refused += 1
+    out.append((f"line: commands of {-v:g} mm/s and {over!r}, just over the motor's top speed, {refused} of 2 refused; "
+                f"the command stays {line.target:g} mm/s", refused == 2 and line.target == v))
+    a = advance(c, [r["phase"] * k / 4 for k in range(1, 5)])
+    out.append((f"links: {a['links']} drawn on the top run or the return, at phases up to the ride's "
+                f"{r['phase']:.1f} mm, moved along the path by the phase within {a['along_mm']:.1e} mm and stayed "
+                f"within {a['off_mm']:.1e} mm of it (limit {LINK_MM})",
+                a["links"] > 0 and a["along_mm"] < LINK_MM and a["off_mm"] < LINK_MM))
     return out
 
 
@@ -768,6 +1103,7 @@ def selftest() -> int:
                        f"{'in frame' if m['inside'] else 'OUT OF FRAME'}, hidden "
                        f"{dict(m['hidden']) or 'nowhere'} of its {m['tag_px']} px",
                        m["inside"] and m["px_cell"] >= floor and m["decoded"] and not m["hidden"]))
+    checks += moving(c)
     print(f"mount pieces that collide: {', '.join(c['solid'])}; the rest are drawn only")
     for text, ok in checks:
         print(f"{'PASS' if ok else 'FAIL'}  {text}")
@@ -821,14 +1157,28 @@ def view() -> int:
 
     c = build()
     cam = overview(c)
-    print("opening the MuJoCo viewer - close the window to exit")
-    with mujoco.viewer.launch_passive(c["model"], c["data"]) as v:
+    model, dt = c["model"], c["model"].opt.timestep
+    # the ride, live: the line at the study's speed carries the block round the U from just past the place point,
+    # and is told to stop by its own phase so the block comes to rest on the pick
+    at, stop_at = start(c)
+    line = Line(c)
+    line.command(c["cfg"]["line"]["speed_mm_s"])
+    n = max(1, round(FRAME_S / dt))
+    print(f"opening the MuJoCo viewer - the block rides the U from {at:.0f} mm round both bends to the pick at "
+          f"{c['s']['stop']['pick_mm']:.0f} mm, where the line stops; close the window to exit")
+    with mujoco.viewer.launch_passive(model, c["data"]) as v:
         groups(v.opt)
         v.cam.lookat[:] = cam.lookat
         v.cam.azimuth, v.cam.elevation, v.cam.distance = cam.azimuth, cam.elevation, cam.distance
         while v.is_running():
+            t0 = time.perf_counter()
+            for _ in range(n):
+                if line.target and line.phase >= stop_at:
+                    line.command(0.0)
+                step(c, line)
+            draw(c, line.phase)
             v.sync()
-            time.sleep(FRAME_S)
+            time.sleep(max(0.0, n * dt - (time.perf_counter() - t0)))
     return 0
 
 
