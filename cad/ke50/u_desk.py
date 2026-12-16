@@ -218,7 +218,7 @@ def station(us, pts, xy) -> float:
 def compose(layout: dict) -> dict:
     k63, k01 = Model(layout["reference"]), Model("KE-0001")
     drive, k9, bend, k13 = (k63.key(n) for n in ("KE-0002", "KE-0009", "KE-0012", "KE-0013"))
-    idler, battery, sample = (k63.key(n) for n in ("KE-0004", "KE-005", "KE-0011"))
+    idler, leg, box, sample = (k63.key(n) for n in ("KE-0004", "KE-0006", "KE-005", "KE-0011"))
     beams = k63.keys("KE-0008")
     A = k63.anchor
 
@@ -258,15 +258,21 @@ def compose(layout: dict) -> dict:
         raise SystemExit(f"{k63.tag} module order is {[head(k) for k in order]}, expected {EXPECT_ORDER}")
     mid_beam, ret_first, ret_second = order[3], order[5], order[6]
 
-    owned, battery_loose = defaultdict(list), []
-    battery_box = union(i["bbox"] for i in k63.groups[battery])
+    def joins(insts, bb) -> bool:
+        # loose screws and washers centred on a part's bounding box: the joint that part bolts on by
+        c = centre(union(i["bbox"] for i in insts))
+        return (all(FASTENER.search(k63.parts[i["part"]]["name"]) for i in insts)
+                and all(bb[n] - 2 <= c[n] <= bb[n + 3] + 2 for n in range(3)))
+
+    # KE-005, the battery box, and the screws and washers that join it to the drive leave the U (Kyle, 2026-12-15)
+    owned, box_loose = defaultdict(list), []
+    box_bb = union(i["bbox"] for i in k63.groups[box])
     for k, insts in k63.groups.items():
-        if k in modules or k in (battery, sample):
+        if k in modules or k in (box, sample):
             continue
         c = centre(union(i["bbox"] for i in insts))
-        if (all(FASTENER.search(k63.parts[i["part"]]["name"]) for i in insts)
-                and all(battery_box[n] - 2 <= c[n] <= battery_box[n + 3] + 2 for n in range(3))):
-            battery_loose.append(k)
+        if joins(insts, box_bb):
+            box_loose.append(k)
             continue
         s = station(us, pts, c[:2])
         owner = max((m for m in modules if starts[m] <= s + JOINT_TOL_MM), key=lambda m: starts[m])
@@ -279,11 +285,26 @@ def compose(layout: dict) -> dict:
     to63 = A(k9) @ inv(k01.anchor(k9_01))
     drive_dev = float(np.abs(A(drive) - to63 @ k01.anchor(k01.key("KE-0002"))).max())
     idler01 = to63 @ k01.anchor(k01.key("KE-0004"))
-    x_stand = to63 @ k01.anchor(k01.key("KE-005")) @ inv(A(battery))
-    stand_dev = float(np.abs(x_stand - np.eye(4)).max())
-    stand = list(k63.groups[battery]) + [i for g in battery_loose for i in k63.groups[g]]
-    power = [i for i in stand if not re.match(r"KE-\d", k63.parts[i["part"]]["name"])
-             and not FASTENER.search(k63.parts[i["part"]]["name"])]
+
+    # the drive end stands on a second KE-0006 leg, as the idler end does (Kyle, 2026-12-15). The two ends' housings
+    # are the same side plates, so the idler's leg, with the screws and washers at its fork, comes over by the move
+    # that takes the idler's KE-0016 onto the drive's; that move must take its KE-0017 onto the drive's too
+    def plate(key, name):
+        hits = k63.find(key, name)
+        if len(hits) != 1:
+            raise SystemExit(f"{k63.tag}: {head(key)} has {len(hits)} {name}, expected one")
+        return frame(hits[0]["pos"], hits[0]["quat"])
+
+    if leg not in owned[idler]:
+        raise SystemExit(f"{k63.tag}'s KE-0006 leg does not stand under its idler")
+    fork = union(i["bbox"] for i in k63.find(leg, "KE-0027"))
+    leg_loose = [g for g in owned[idler] if joins(k63.groups[g], fork)]
+    x_stand = plate(drive, "KE-0016") @ inv(plate(idler, "KE-0016"))
+    stand_dev = float(np.abs(x_stand @ plate(idler, "KE-0017") - plate(drive, "KE-0017")).max())
+    if stand_dev > 0.05:
+        raise SystemExit(f"the move that takes the idler's KE-0016 onto the drive's misses the drive's KE-0017 by "
+                         f"{stand_dev:.3f}: the two housings differ, so the idler's leg can't stand under the drive")
+    stand = list(k63.groups[leg]) + [i for g in leg_loose for i in k63.groups[g]]
 
     def local_dir(key):
         a = A(key)
@@ -331,7 +352,7 @@ def compose(layout: dict) -> dict:
                 @ turn_k9)
 
     eye = np.eye(4)
-    place = [(drive, eye, "drive"), (battery, x_stand, "stand"), (k9, eye, "insertion")]
+    place = [(drive, eye, "drive"), (leg, x_stand, "stand"), (k9, eye, "insertion")]
     xd = eye
     if n_drv:
         p = idler01 @ inv(A(idler)) @ A(ret_second)
@@ -385,16 +406,13 @@ def compose(layout: dict) -> dict:
     motor_c = centre(union(i["bbox"] for i in motor))
     axle3 = t_spr[:3, 1] / np.linalg.norm(t_spr[:3, 1])
     motor_out = axle3 if np.dot(motor_c - t_spr[:3, 3], axle3) > 0 else -axle3
-    omitted_ids = {id(i) for i in power}
 
     insts = []
     for ref, x, role in place:
         for i in (stand if role == "stand" else members(ref)):
-            if id(i) in omitted_ids:
-                continue
             insts.append({"part": i["part"], "t": x @ frame(i["pos"], i["quat"]), "role": role, "path": i["path"]})
 
-    omitted = power
+    omitted = list(k63.groups[box])
 
     r_drive = pin_mid[2] - t_spr[2, 3]
     r_idler = pin_mid[2] - t_whl[2, 3]
@@ -463,7 +481,7 @@ def compose(layout: dict) -> dict:
             "l_xy": l_xy, "r_drive": r_drive, "r_idler": r_idler, "idler_off": idler_off, "loop_frame": loop_frame,
             "sprocket_off": sprocket_off, "drive_dev": drive_dev, "stand_dev": stand_dev, "pivots": (piv_a, piv_b),
             "place": [(head(r), role) for r, _, role in place], "sides63": sides63,
-            "owned": {k: v for k, v in owned.items()}, "battery_loose": battery_loose}
+            "owned": {k: v for k, v in owned.items()}, "box_loose": box_loose, "leg_loose": leg_loose}
 
 
 def centre_line(u: dict, along: float) -> np.ndarray:
@@ -685,7 +703,8 @@ def counts(layout: dict, u: dict) -> dict:
 
     add_all(u["insts"], "in U")
     add_all(u["omitted"], "omitted")
-    notes = {"omitted": "the battery and switch from KE-005, omitted: the bench supply replaces them"}
+    notes = {"omitted": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second "
+                        "KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"}
     items = []
     for (item, status), n in sorted(tally.items(), key=lambda kv: (kv[0][1] != "in U", info[kv[0]]["kind"], kv[0][0])):
         row = dict(info[(item, status)], count=n, status=status)
@@ -726,8 +745,9 @@ def build():
           f"{s['stop']['pick_mm']:.1f} mm in from the drive axle, at ({d['x']:.2f}, {d['y']:.2f}) {d['units']} and "
           f"{s['mount']['m1_above_desk_mm']:.1f} mm above the desk; drive axle at ({ends[0][0]:.2f}, "
           f"{ends[0][1]:.2f}), idler axle at ({ends[1][0]:.2f}, {ends[1][1]:.2f}) {cell.bench.units}")
-    print(f"joint checks: drive-to-KE-0009 KE-0001 vs KE-0063 {u['drive_dev']:.4f}; stand KE-005 placed as KE-0001 has it, "
-          f"{u['stand_dev']:.4f} from KE-0063's; motor set on the drive KE-0001 vs KE-0063 {u['motor_dev']:.4f}; "
+    print(f"joint checks: drive-to-KE-0009 KE-0001 vs KE-0063 {u['drive_dev']:.4f}; stand KE-0006 the idler's leg, moved "
+          f"as its KE-0016 onto the drive's, which takes its KE-0017 onto the drive's to {u['stand_dev']:.4f}; "
+          f"motor set on the drive KE-0001 vs KE-0063 {u['motor_dev']:.4f}; "
           f"sprocket off the chain line "
           f"{u['sprocket_off']:.3f} mm; idler off the U's last line {u['idler_off']:.3f} mm")
     print(f"footprint {f['own'][0]:.0f} mm along the legs x {f['own'][1]:.0f} mm across; on the bench it covers "

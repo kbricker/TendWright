@@ -36,7 +36,7 @@
     "tower.step",
     "tower.FCStd"
    ],
-   "mesh_sha256": "d3273278c10f54fce812a169c8bc970130ca44b29c5d1024dd296c3e6b25f804",
+   "mesh_sha256": "7bce76294d970b387b400426818f6b365ed0f5518d3bde0a882f3ddab8e41a53",
    "count": 1,
    "kit_from_stl": [
     [
@@ -44,7 +44,7 @@
       -0.0,
       -1.0,
       0.0,
-      350.425063
+      351.925062
      ],
      [
       1.0,
@@ -110,7 +110,7 @@
     "long_bar.step",
     "long_bar.FCStd"
    ],
-   "mesh_sha256": "fcfd6ec05714ec222ad95f83c4c127bd3ab19c9fad081474dfad6ab8d53562d2",
+   "mesh_sha256": "09548cfb31fa4763b5140a6e7a03e7d5d8cdc05a3eafb9deaba52ecbca300fbf",
    "count": 1,
    "kit_from_stl": [
     [
@@ -147,7 +147,7 @@
     "short_bar.step",
     "short_bar.FCStd"
    ],
-   "mesh_sha256": "6e83f52de25b4646cb4c4bc80d8ad2941767b4941a8304591b85381bdace18b3",
+   "mesh_sha256": "b42c5f33fff504b40659fe0c1e6a4fc558d26e22b1ff12408a970660ddee05c9",
    "count": 1,
    "kit_from_stl": [
     [
@@ -155,7 +155,7 @@
       0.0,
       -1.0,
       0.0,
-      119.58819
+      134.388377
      ],
      [
       -1.0,
@@ -184,7 +184,7 @@
     "joining_plate.step",
     "joining_plate.FCStd"
    ],
-   "mesh_sha256": "5a7d98720c14326a59452ea2cbf87a674b69c8e020c012884f684247f5aa4ac8",
+   "mesh_sha256": "92b084344930ed857f920d3fa858e56973e824de755074285a8523e7d5034dc3",
    "count": 2,
    "kit_from_stl": [
     [
@@ -192,13 +192,13 @@
       -0.0,
       -1.0,
       0.0,
-      370.425062
+      369.925062
      ],
      [
       1.0,
       -0.0,
       0.0,
-      -75.192388
+      -62.5
      ],
      [
       0.0,
@@ -218,13 +218,13 @@
       -0.0,
       -1.0,
       0.0,
-      139.58819
+      152.388377
      ],
      [
       1.0,
       -0.0,
       0.0,
-      -75.192388
+      -62.5
      ],
      [
       0.0,

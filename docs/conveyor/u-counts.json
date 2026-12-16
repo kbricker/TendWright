@@ -2,7 +2,7 @@
  "u": "Kyle's U from the KE 50 kit (cad/ke50/u_desk.py)",
  "layout": [
   "drive: KE-0002",
-  "stand: KE-005",
+  "stand: KE-0006",
   "insertion: KE-0009",
   "bend 1: KE-0012",
   "middle insertion: KE-0009",
@@ -18,7 +18,7 @@
  },
  "statuses": {
   "in U": "built into the U",
-  "omitted": "the battery and switch from KE-005, omitted: the bench supply replaces them",
+  "omitted": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)",
   "added": "runs the kit's motor in place of the battery and switch; not modelled"
  },
  "items": [
@@ -60,7 +60,7 @@
    "kind": "insert",
    "size": "M4x6x6",
    "kit_code": "AB016",
-   "count": 126,
+   "count": 124,
    "status": "in U"
   },
   {
@@ -113,39 +113,27 @@
    "status": "in U"
   },
   {
-   "item": "KE-0024",
-   "kind": "printed",
-   "count": 1,
-   "status": "in U"
-  },
-  {
-   "item": "KE-0025",
-   "kind": "printed",
-   "count": 1,
-   "status": "in U"
-  },
-  {
    "item": "KE-0026",
    "kind": "printed",
-   "count": 13,
+   "count": 12,
    "status": "in U"
   },
   {
    "item": "KE-0027",
    "kind": "printed",
-   "count": 1,
+   "count": 2,
    "status": "in U"
   },
   {
    "item": "KE-0028",
    "kind": "printed",
-   "count": 1,
+   "count": 2,
    "status": "in U"
   },
   {
    "item": "KE-0029",
    "kind": "printed",
-   "count": 3,
+   "count": 4,
    "status": "in U"
   },
   {
@@ -351,7 +339,7 @@
    "kind": "screw",
    "standard": "ISO 4762",
    "size": "M4x10",
-   "count": 23,
+   "count": 18,
    "status": "in U"
   },
   {
@@ -375,7 +363,7 @@
    "kind": "screw",
    "standard": "ISO 4762",
    "size": "M4x25",
-   "count": 2,
+   "count": 4,
    "status": "in U"
   },
   {
@@ -407,14 +395,53 @@
    "kind": "bought",
    "count": 1,
    "status": "omitted",
-   "note": "the battery and switch from KE-005, omitted: the bench supply replaces them"
+   "note": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"
   },
   {
    "item": "Gel-batteri 12 V 5 Ah GTX4L-BS",
    "kind": "bought",
    "count": 1,
    "status": "omitted",
-   "note": "the battery and switch from KE-005, omitted: the bench supply replaces them"
+   "note": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"
+  },
+  {
+   "item": "M4x6x6 insert",
+   "kind": "insert",
+   "size": "M4x6x6",
+   "kit_code": "AB016",
+   "count": 8,
+   "status": "omitted",
+   "note": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"
+  },
+  {
+   "item": "KE-0024",
+   "kind": "printed",
+   "count": 1,
+   "status": "omitted",
+   "note": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"
+  },
+  {
+   "item": "KE-0025",
+   "kind": "printed",
+   "count": 1,
+   "status": "omitted",
+   "note": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"
+  },
+  {
+   "item": "KE-0026",
+   "kind": "printed",
+   "count": 4,
+   "status": "omitted",
+   "note": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"
+  },
+  {
+   "item": "ISO 4762 M4x10",
+   "kind": "screw",
+   "standard": "ISO 4762",
+   "size": "M4x10",
+   "count": 8,
+   "status": "omitted",
+   "note": "part of KE-005, omitted: the bench supply replaces its battery and switch, and a second KE-0006 leg replaces it as the drive end's stand (Kyle, 2026-12-15)"
   },
   {
    "item": "Raspberry Pi Pico 2 W",
