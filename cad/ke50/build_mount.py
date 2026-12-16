@@ -94,9 +94,9 @@ BAR_END         = 6.0     # and past the outermost feet, along it
 SLOT            = 1.5
 SPLICE_T        = 6.0     # joining plate on top of the bar, over each butt joint
 SPLICE_HOLE     = 12.0    # bolt to the joint, along the bar
-SPLICE_END      = 8.0     # bolt to the plate's end
+SPLICE_END      = 6.0     # bolt to the plate's end
 SPLICE_SIDE     = 8.0     # bolt to the bar's side
-SPLICE_GAP      = 3.0     # plate to a leg's base
+SPLICE_GAP      = 2.0     # plate to a leg's base
 JOINT_CLEAR     = 1.0     # a joint line stays this far outside the foot
 SPLICE_ROOM     = 5.0     # a U part this far above the plate doesn't limit where a joint goes
 NEAR            = 1.0     # U parts whose boxes come this close to a piece are tested against it
@@ -124,7 +124,7 @@ REAR_BAND       = 5.0     # the base's back edge, swept back to its rearmost poi
 # can't rock the tower even before the legs hold the bar down. The foot's own weight is left out
 # while sizing it; the log reports the margin with it in, which is the real one.
 FOOT_MARGIN     = 5.0     # past the tube and past every centre-of-mass point; 10 leaves no room
-                          # for the idler side's joint between the foot and the idler's base
+                          # for the drive side's joint between the foot and the drive end's leg
 J_STEP_DEG      = (10.0, 10.0, 10.0, 15.0)  # pose grid over j1..j4; j5 and the jaw stay at 0
 
 TESS = 0.04
@@ -527,8 +527,9 @@ def main():
     require(len(sides[-1]) == 2 and len(sides[1]) == 2,
             "found %d and %d feet near the pick line, expected 2 under each leg" % (len(sides[-1]), len(sides[1])))
     roles = {s: {i["role"] for i in v} for s, v in sides.items()}
+    # both ends stand on a KE-0006 leg: the idler's own, and under the drive the copy u_desk places as its stand
     require(roles[-1] == {"idler"} and roles[1] == {"stand"},
-            "the feet near the pick line belong to %s, expected the idler's and the stand's" % roles)
+            "the feet near the pick line belong to %s, expected the idler's leg's and the drive end's leg's" % roles)
     foot_h = [boxes[id(i)][1][2] for i in front]
     require(max(foot_h) - min(foot_h) < 0.05, "the front feet are not all one height: %s" % foot_h)
     foot_h = float(np.mean(foot_h))

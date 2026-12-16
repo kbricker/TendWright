@@ -9,25 +9,25 @@ arm base hole at base (55.91, -27.78) r 2.50, countersink top z 15.10
 arm base hole at base (55.91, 27.78) r 2.50, countersink top z 15.10
 arm screws: DIN 7991 M4x25 through the 17.50 mm plate, 7.50 mm of thread, pilot 9.50 deep
 top block outline: 8 corners, x -30.98..66.44 y -57.46..57.46 in the base frame
-foot KE-0026 (stand) at L (-12.13, 179.50): ISO 4762 M4x10, head seated at z 7.00; the bar takes its place
-foot KE-0026 (stand) at L (-12.13, 270.50): ISO 4762 M4x10, head seated at z 7.00; the bar takes its place
+foot KE-0026 (stand) at L (0.57, 311.60): ISO 4762 M4x10, head seated at z 7.00; the bar takes its place
+foot KE-0026 (stand) at L (0.57, 138.40): ISO 4762 M4x10, head seated at z 7.00; the bar takes its place
 foot KE-0026 (idler) at L (0.57, -138.40): ISO 4762 M4x10, head seated at z 7.00; the bar takes its place
 foot KE-0026 (idler) at L (0.57, -311.60): ISO 4762 M4x10, head seated at z 7.00; the bar takes its place
-bar: X -24.63..13.07 (37.7 wide), Y -324.10..283.00, 10.00 thick (the feet's height)
-bar top is clear of the legs between Y -130.40 and 163.00
+bar: X -11.93..13.07 (25.0 wide), Y -324.10..324.10, 10.00 thick (the feet's height)
+bar top is clear of the legs between Y -130.40 and 130.40
 tube: 62.5 x 62.5 outside (base x -10.98..51.52), wall 3.5, 240.0 tall; section 1075 mm^2, I 553786 / 554076 mm^4, centroid at base (20.27, -0.00)
 top block: 31.40 thick, z 250.00..281.40; bolts ISO 4762 M4x16 seated 8.0 above its underside
 arm: 0.632 kg over 166320 poses; tube and top block about 385 g; most moment on the tube 1.088 N m
 stiffness: the tube as a cantilever fixed at the foot, E 2000 MPa, under the arm's own weight: at most 0.134 mm at the grip, with 1.021 N m on the tube, the grip 402 mm out from m1 and 568 above the desk
 foot: X -95.1..88.1 Y -104.2..108.1; centre of mass of arm, tube and top block reaches X -90.1..83.1, Y -99.2..103.1
-joints at Y -106.30 (window -107.4..-105.2) and 124.54 (window 109.1..140.0)
+joints at Y -107.80 (window -110.4..-105.2) and 109.74 (window 109.1..110.4)
 U clearance: no piece enters the bounding box of any U part (6 tested within 1 mm), the four front feet and their screws aside, which the bars do sit on
-clearance to the arm and block: the tube and top block stay within 82.4 mm of m1 in plan, the block and jaws come no nearer than 202.3 (119.9 clear); the bars, plates and foot stay below z 16.0, 195.0 under the jaw tips at 211.0 (the foot reaches 126.9 from m1)
-foot: with the whole tower, the centre of mass stays 17.1 mm inside its edge in every pose
-print tower          183.2 x  230.8 x  250.0 mm,  438 g
+clearance to the arm and block: the tube and top block stay within 82.4 mm of m1 in plan, the block and jaws come no nearer than 202.3 (119.9 clear); the bars, plates and foot stay below z 16.0, 195.0 under the jaw tips at 211.0 (the foot reaches 110.6 from m1)
+foot: with the whole tower, the centre of mass stays 16.8 mm inside its edge in every pose
+print tower          183.2 x  217.5 x  250.0 mm,  434 g
 print top_block      108.9 x  114.6 x   31.4 mm,  126 g
-print long_bar        37.7 x  217.8 x   10.0 mm,   54 g
-print short_bar       37.7 x  158.5 x   10.0 mm,   40 g
-print joining_plate   37.7 x   40.0 x    6.0 mm,    8 g
+print long_bar        25.0 x  216.3 x   10.0 mm,   38 g
+print short_bar       25.0 x  214.4 x   10.0 mm,   37 g
+print joining_plate   25.0 x   36.0 x    6.0 mm,    5 g
 wrote placement.json
 === build complete ===
