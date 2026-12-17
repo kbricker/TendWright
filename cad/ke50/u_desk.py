@@ -246,12 +246,14 @@ def compose(layout: dict) -> dict:
                                                        (pivot(k63, k13), TURN_DEG["KE-0013"])], whl["pos"])
     us, pts = dense(segs63)
 
-    def start(key):
-        return min(station(us, pts, (x, y)) for i in k63.groups[key]
-                   for x in (i["bbox"][0], i["bbox"][3]) for y in (i["bbox"][1], i["bbox"][4]))
+    def span(key):
+        s = [station(us, pts, (x, y)) for i in k63.groups[key]
+             for x in (i["bbox"][0], i["bbox"][3]) for y in (i["bbox"][1], i["bbox"][4])]
+        return min(s), max(s)
 
     modules = [drive, k9, bend, k13, idler] + beams
-    starts = {k: start(k) for k in modules}
+    spans = {k: span(k) for k in modules}
+    starts = {k: a for k, (a, _) in spans.items()}
     starts[drive] = -math.inf
     order = sorted(modules, key=lambda k: starts[k])
     if [head(k) for k in order] != EXPECT_ORDER:
@@ -264,7 +266,12 @@ def compose(layout: dict) -> dict:
         return (all(FASTENER.search(k63.parts[i["part"]]["name"]) for i in insts)
                 and all(bb[n] - 2 <= c[n] <= bb[n + 3] + 2 for n in range(3)))
 
-    # KE-005, the battery box, and the screws and washers that join it to the drive leave the U (Kyle, 2026-12-15)
+    # KE-005, the battery box, and the screws and washers that join it to the drive leave the U (Kyle, 2026-12-15).
+    # The drive, the bends and the idler reach into the straights beside them on their own connecting rods, and the
+    # guide clamps each joint onto its rod with a guide rail bracket, a KE-0051 clamp or, on a bend's inner curve, its
+    # KE-0064 or KE-0065: so what lies along one of those units is its own, at both its ends, and the rest belongs to
+    # the straight it lies on (plan 1464)
+    rodded = (drive, bend, k13, idler)
     owned, box_loose = defaultdict(list), []
     box_bb = union(i["bbox"] for i in k63.groups[box])
     for k, insts in k63.groups.items():
@@ -275,7 +282,9 @@ def compose(layout: dict) -> dict:
             box_loose.append(k)
             continue
         s = station(us, pts, c[:2])
-        owner = max((m for m in modules if starts[m] <= s + JOINT_TOL_MM), key=lambda m: starts[m])
+        owner = next((m for m in rodded if spans[m][0] <= s <= spans[m][1]), None)
+        if owner is None:
+            owner = max((m for m in modules if starts[m] <= s + JOINT_TOL_MM), key=lambda m: starts[m])
         owned[owner].append(k)
 
     def members(key):
@@ -394,6 +403,27 @@ def compose(layout: dict) -> dict:
     if sides[0] != sides[1]:
         raise SystemExit("the two bends do not turn the same way")
 
+    # KE-0063 lays its idler end after beams. Joined to bend 2 by one KE-0009, as the drive end is joined to bend 1, the
+    # idler end is the drive end mirrored, so it takes the drive end's loose parts mirrored in place of its own: the
+    # guide rails and their sleeve, the brackets, and the KE-0051 clamps with their screws (plan 1464). It keeps its
+    # leg. A half turn about the point midway between a part and its mirror image puts it there: the rails and clamps
+    # are the same from either end, and the turned brackets land on KE-0063's own idler-end ones
+    rf = 2 * np.outer(travel, travel) - np.eye(2)
+
+    def mirror(insts):
+        c = centre(union(i["bbox"] for i in insts))[:2]
+        q = (c + segs[-1][2] + rf @ (c - drive_xy)) / 2
+        return shift(q[0], q[1], 0.0) @ rot_z(180.0) @ shift(-q[0], -q[1], 0.0)
+
+    mirrored = []
+    if n_ik9:
+        miss = float(np.linalg.norm(segs[-1][2] + rf @ (piv_a[:2] - drive_xy) - piv_b[:2]))
+        if miss > 0.05:
+            raise SystemExit(f"bend 2 is {miss:.3f} mm off bend 1's mirror image, so the idler end can't take the "
+                             f"drive end's rails mirrored")
+        owned[idler] = [g for g in owned[idler] if g == leg or g in leg_loose]
+        mirrored = list(owned[drive])
+
     motor = [i for i in members(drive) if k63.parts[i["part"]]["name"].startswith(MOTOR_SET)]
     drive01 = k01.key("KE-0002")
     motor01 = [j for j in k01.groups[drive01] if k01.parts[j["part"]]["name"].startswith(MOTOR_SET)]
@@ -411,6 +441,10 @@ def compose(layout: dict) -> dict:
     for ref, x, role in place:
         for i in (stand if role == "stand" else members(ref)):
             insts.append({"part": i["part"], "t": x @ frame(i["pos"], i["quat"]), "role": role, "path": i["path"]})
+    for g in mirrored:
+        x = mirror(k63.groups[g])
+        insts += [{"part": i["part"], "t": x @ frame(i["pos"], i["quat"]), "role": "idler", "path": i["path"]}
+                  for i in k63.groups[g]]
 
     omitted = list(k63.groups[box])
 
