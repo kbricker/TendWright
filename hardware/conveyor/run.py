@@ -4,9 +4,12 @@
     uv run python -m hardware.conveyor.run hold --motor s1 --duty 60
     uv run python -m hardware.conveyor.run demo
 
-`hold` keeps one motor running until Ctrl+C, feeding the firmware's
-watchdog. It is also how you run plan #835's unplug test: start it, pull
-the USB, and the motors must coast within the timeout window.
+`hold` keeps one motor running, feeding the firmware's watchdog, until
+Ctrl+C, which sends a stop. Plan #835's watchdog test: with the Pico still
+plugged in, run `pkill -9 -f 'hardware[.]conveyor[.]run'` from another
+shell, bracketed so the pattern can't match the ssh shell running it. It
+kills uv and its python child together; killing uv alone leaves python
+feeding the watchdog. The motors must coast within the timeout window.
 
 `demo` is the per-segment proof for #835 — every motor, both directions,
 two distinct speeds, one at a time so a failure names its own segment.
@@ -70,7 +73,9 @@ def cmd_hold(driver: ConveyorDriver, motor: str, duty: int,
     print(f"connected to {driver.port_name}")
     driver.set(motor, duty=duty, direction=direction)
     print(f"{motor} -> {duty}% {direction}; Ctrl+C to stop")
-    print("(pull the USB to test the watchdog — motors must coast)")
+    print("(Ctrl+C sends a stop. Watchdog test: Pico plugged in, "
+          "pkill -9 -f 'hardware[.]conveyor[.]run' from another shell; "
+          "motors must coast)")
     while True:
         driver.keepalive()
         state = driver.state()

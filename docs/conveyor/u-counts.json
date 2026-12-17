@@ -60,7 +60,7 @@
    "kind": "insert",
    "size": "M4x6x6",
    "kit_code": "AB016",
-   "count": 124,
+   "count": 126,
    "status": "in U"
   },
   {
@@ -217,25 +217,25 @@
   {
    "item": "KE-0049",
    "kind": "printed",
-   "count": 3,
+   "count": 2,
    "status": "in U"
   },
   {
    "item": "KE-0051",
    "kind": "printed",
-   "count": 8,
+   "count": 4,
    "status": "in U"
   },
   {
    "item": "KE-0054",
    "kind": "printed",
-   "count": 12,
+   "count": 14,
    "status": "in U"
   },
   {
    "item": "KE-0055",
    "kind": "printed",
-   "count": 12,
+   "count": 14,
    "status": "in U"
   },
   {
@@ -263,6 +263,12 @@
    "status": "in U"
   },
   {
+   "item": "KE-0064",
+   "kind": "printed",
+   "count": 2,
+   "status": "in U"
+  },
+  {
    "item": "KE-0065",
    "kind": "printed",
    "count": 2,
@@ -272,18 +278,6 @@
    "item": "KE-0067",
    "kind": "printed",
    "count": 4,
-   "status": "in U"
-  },
-  {
-   "item": "KE-0068",
-   "kind": "printed",
-   "count": 1,
-   "status": "in U"
-  },
-  {
-   "item": "KE-0069",
-   "kind": "printed",
-   "count": 1,
    "status": "in U"
   },
   {
@@ -315,7 +309,7 @@
    "kind": "screw",
    "standard": "DIN 916",
    "size": "M3x10",
-   "count": 6,
+   "count": 4,
    "status": "in U"
   },
   {
@@ -379,7 +373,7 @@
    "kind": "washer",
    "standard": "DIN 125-1",
    "size": "4.3",
-   "count": 12,
+   "count": 14,
    "status": "in U"
   },
   {
@@ -387,7 +381,7 @@
    "kind": "washer",
    "standard": "ISO 10673",
    "size": "N 4",
-   "count": 16,
+   "count": 18,
    "status": "in U"
   },
   {
